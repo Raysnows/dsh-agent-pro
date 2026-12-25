@@ -615,7 +615,8 @@ window.__ModuleLoader__.load({
       const [showHelp, setShowHelp] = react.useState(false)
       // 工具按需加载（独立扩展 dsh-ondemand-tools）：主插件只通过 /act 代理联动扩展状态；未安装时本页提供手动下载安装入口
       const TG_SPEC_LS = 'agiep-ondemand-tools-spec'
-      const [tgSpec, setTgSpecState] = react.useState(function () { try { return window.localStorage.getItem(TG_SPEC_LS) || 'dsh-ondemand-tools' } catch (e) { return 'dsh-ondemand-tools' } })
+        const DEFAULT_TG_SPEC = 'https://github.com/Raysnows/dsh-ondemand-tools/releases/download/v1.0.0/dsh-ondemand-tools-1.0.0.tgz'
+        const [tgSpec, setTgSpecState] = react.useState(function () { try { var saved = window.localStorage.getItem(TG_SPEC_LS); return (!saved || saved === 'dsh-ondemand-tools') ? DEFAULT_TG_SPEC : saved } catch (e) { return DEFAULT_TG_SPEC } })
       const [tgInstalling, setTgInstalling] = react.useState(false)
       const [tgInstallMsg, setTgInstallMsg] = react.useState('')
       const [tg, setTg] = react.useState(null)
@@ -651,7 +652,7 @@ window.__ModuleLoader__.load({
       }
       const setTgSpec = function (v) { setTgSpecState(v); try { window.localStorage.setItem(TG_SPEC_LS, v) } catch (e) { /* 存不上不影响本次安装 */ } }
       const installToolgate = function () {
-        const spec = String(tgSpec || '').trim() || 'dsh-ondemand-tools'
+        const spec = String(tgSpec || '').trim() || DEFAULT_TG_SPEC
         setTgInstalling(true); setTgErr('')
         setTgInstallMsg('正在通过宿主插件管理器下载并安装 ' + spec + ' …')
         act('gateinstall', { spec: spec })
@@ -1119,12 +1120,12 @@ window.__ModuleLoader__.load({
               if (tg.extensionMissing) {
                 return h('div', { 'data-tg-install-card': '1', style: { display: 'flex', flexDirection: 'column', gap: '9px' } },
                   h('div', { style: { fontSize: '11.5px', color: soft } }, '「工具按需加载」是可选扩展，安装后这一页直接管理它的配置。'),
-                  h('input', { 'aria-label': '扩展安装源', value: tgSpec, placeholder: 'dsh-ondemand-tools', style: Object.assign({}, input, { width: '100%' }), onChange: function (e) { setTgSpec(e.target.value) } }),
+                  h('input', { 'aria-label': '扩展安装源', value: tgSpec, placeholder: 'GitHub Release .tgz 地址、npm 包名或本地路径', style: Object.assign({}, input, { width: '100%' }), onChange: function (e) { setTgSpec(e.target.value) } }),
                   h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                     h('button', { type: 'button', disabled: tgInstalling, onClick: installToolgate, style: Object.assign({}, input, { padding: '5px 13px', cursor: tgInstalling ? 'wait' : 'pointer', background: brand, color: '#fff', border: '1px solid ' + brand, fontWeight: 500 }) }, tgInstalling ? '安装中…' : '下载 / 安装扩展'),
                     h('button', { type: 'button', onClick: function () { setTgInstallMsg(''); loadGate() }, style: Object.assign({}, input, { padding: '5px 11px', cursor: 'pointer' }) }, '重新检测')),
                   tgInstallMsg ? h('div', { role: 'status', 'aria-live': 'polite', style: { fontSize: '11px', lineHeight: 1.6, color: soft } }, tgInstallMsg) : null,
-                  h('div', { style: { fontSize: '10.5px', lineHeight: 1.6, color: dim } }, '也可在「设置 → 插件管理」安装 dsh-ondemand-tools；本地路径安装后如提示 restart-required，重启桌面端生效。'))
+                  h('div', { style: { fontSize: '10.5px', lineHeight: 1.6, color: dim } }, '默认从 GitHub Release 预打包安装（也可改填 npm 包名或本地路径）；安装后如提示 restart-required，重启桌面端生效。'))
               }
               return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                 h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },

@@ -12,7 +12,7 @@ DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协�
 
 ## 三步上手
 
-1. **安装**：桌面端在宿主「设置 → 插件管理」里安装 npm 包 `dsh-agent-pro`、git 仓库地址或本地目录；CLI profile（如 `web`）可执行 `dsh plugin --profile web add dsh-agent-pro`（`dsh plugin` 会把 `add` 后的参数转给该 profile 下的 pnpm；普通 npm CLI 不操作 `desktop` profile，本地路径装桌面端可用桌面端内置命令运行时的 `dsh plugin --profile desktop add file:<插件目录绝对路径>`，如 `file:/path/to/plugin`）。
+1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.5.0](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.5.0) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
 
 2. 重启桌面端。打开任一对话：会话顶部出现「团队」tab；右上角悬浮球常驻（默认打开**记忆页**，点头部「记忆 / 团队」分段切到团队页）。团队是对话组成员时「团队」tab 自动显示该队；没有团队的对话可直接在面板里「+ 新建团队」。
 
