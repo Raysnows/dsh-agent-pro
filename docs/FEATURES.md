@@ -41,6 +41,8 @@
 
 只有这两档。旧 id `forge` / `forge-chat` 的兼容档已删除（对应 patch 文件在回收站），`tools/gen-preset-alias.mjs` 只留给历史记录，不再生成任何东西。
 
+两档预设的 persona 各有一段「工具与失败恢复」规则（依据 2026-12-25 近 14 天会话失败统计整理）。Pro 插件另注册 `agiep-2048:tool-recovery` 系统提示段（order 860）：仅对非 `yuansheng`/`qianyu` 预设返回兜底规则，两档自身返回空串避免重复。
+
 ## 工具
 
 | 组 | 工具 | 说明 |

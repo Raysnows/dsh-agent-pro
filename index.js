@@ -1561,14 +1561,24 @@ export function apply(ctx, config = {}) {
   const presetIdsOf = function (sub) {
     const ids = [];
     const push = function (v) { const s = String(v == null ? '' : v).trim(); if (s && ids.indexOf(s) < 0) ids.push(s) };
+    // 宿主 assembleContextFor(agent) 传的是 { agent, session: agent.session, scope: agent }，
+    // 预设落在 session.header.agentPreset（dsh-session 头部字段）上，不在 session 顶层；
+    // 以前只看顶层，真实宿主里永远拿不到预设 id（scopeSeen 恒 false）。
+    const fromHeader = function (o) {
+      const h = o && typeof o === 'object' ? o.header : null;
+      if (!h || typeof h !== 'object') return;
+      for (const kk of ['agentPreset', 'preset', 'presetId']) push(h[kk]);
+    };
     const visit = function (o, depth) {
       if (!o || typeof o !== 'object' || depth > 6) return;
       for (const k of ['agentPreset', 'preset', 'presetId']) push(o[k]);
+      fromHeader(o);
       for (const k of ['session', 'agent']) {
         const inner = o[k];
         if (!inner || typeof inner !== 'object') continue;
         for (const kk of ['agentPreset', 'preset', 'presetId']) push(inner[kk]);
-        if (inner.session && typeof inner.session === 'object') for (const kk of ['agentPreset', 'preset', 'presetId']) push(inner.session[kk]);
+        fromHeader(inner);
+        if (inner.session && typeof inner.session === 'object') { for (const kk of ['agentPreset', 'preset', 'presetId']) push(inner.session[kk]); fromHeader(inner.session); }
       }
       for (const k of ['scope', 'scoped', 'layers', 'ctx']) if (o[k] && typeof o[k] === 'object') visit(o[k], depth + 1);
     };
@@ -1666,6 +1676,37 @@ export function apply(ctx, config = {}) {
       return;
     }
   }, 'agiep-2048: 团队作战手册（探针验证过的规则与经验）');
+
+  // 工具用法与失败恢复（2026-12-25）：近 14 天 160 个会话里，失败大头不是插件坏了，而是
+  // run_code 写法/超时、参数名记错（web_search 的 queries、job_output 的 job_id）、pwsh 输出不可序列化、
+  // edit old_string 不匹配、grep 正则/拿 asar 虚拟路径去搜。渊声、浅语两条预设的 persona 已各自写了这些规则；
+  // 这里只给其他宿主预设（standard / ptc 等）补一段最短的，已含规则的预设返回空串，不重复占 token。
+  const TOOL_RECOVERY_TEXT = [
+    '工具用法与失败恢复（实测高频，照做省一轮重试）：',
+    '- 参数名以 schema 为准，拿不准先用 tool_search 查：web_search 传 queries 数组（不是 query）；job_output 传 job_id（不是 jobId），要等就传 wait_ms（不是 wait / timeoutMs）；报 missing required property 按报错补正，别原样重试。工具名以当前可用为准，别调已不存在的旧工具。',
+    '- 工具返回值要能无损 JSON 序列化：别传 Buffer、原始二进制或没清理的外部程序输出。pwsh 调 git、pnpm、pip 等外部程序时先设 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8，长输出另存文件再 read；报 tool result must be losslessly JSON-serializable 就改写 Out-String / ConvertTo-Json，或落盘后用 read 读。',
+    '- run_code 是 JS 模块环境，没有 require（用 await import(' + String.fromCharCode(39) + 'node:fs' + String.fromCharCode(39) + ')）；一次只写一小段并检查括号、引号、逗号再跑；大文件/长循环/全目录扫描会超过 120 秒上限，分批做或交给后台任务。',
+    '- read 的 limit 不超过 2000、offset 从 0 起，只读需要的片段。改文件前先 read 原文：edit 的 old_string 要逐字一致且不能等于 new_string；找不到或匹配多处就重新读再改。apply_patch 被拒按报错修上下文行。',
+    '- grep/glob 的 pattern 是正则（圆括号、点号、+ 要转义）；只搜相关目录，别直接 grep app.asar 虚拟路径（rg 读不了）。',
+  ].join('\n');
+  ctx.effect(() => {
+    try {
+      return ctx.systemPrompt.section({
+        name: 'agiep-2048:tool-recovery',
+        order: 860,
+        text: (sub) => {
+          try {
+            const ids = presetIdsOf(sub);
+            if (ids.indexOf('yuansheng') >= 0 || ids.indexOf('qianyu') >= 0) return '';
+            return TOOL_RECOVERY_TEXT;
+          } catch (e) { return TOOL_RECOVERY_TEXT; }
+        },
+      });
+    } catch (e) {
+      console.warn('[agiep-2048] tool recovery section unavailable:', String((e && e.message) || e));
+      return;
+    }
+  }, 'agiep-2048: 工具用法与失败恢复（其他预设兜底）');
 
 // 负责人隔离（团队级开关，面板一键切换）：开着的时候，负责人的「动手类」工具在 harness 边界被拒 ——
 // 这是 tools.guard 的硬拒绝，不是 prompt 商量。只挡动手类，读文件/查日志/派活/审议全放行。

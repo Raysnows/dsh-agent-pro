@@ -2,6 +2,18 @@
 
 > 最后更新：2026-12-25。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
 
+### 两档预设与 Pro 插件的工具失败恢复优化（2026-12-25）
+
+- 排查依据：近 14 天 160 个会话（只读日志统计，`run_code` 25,413 次调用 / 786 次失败，3.09%）。失败大头不是“旧 pwsh7 插件失效”本身——近期会话里旧工具名调用极少；`dsh-win-pwsh7` 0.3.3、`dsh-test-drive` 0.3.40 因 `engines.dsh <0.4.0-0` 不兼容本机 0.4.0-alpha.1 而未挂载行，`ops_*` 工具已不在（`dsh-stall-guard` 0.1.9 仍加载）。真正的失败集中在模型用法：
+  - `run_code` JS 语法/解析错 207 次（如 `Expected ',', got 'ident'`、括号引号不配对）、执行超时 135 次（120 秒上限占绝大多数）；`require is not defined` / `fs is not defined` 共 18 次。
+  - pwsh 返回 `tool result must be losslessly JSON-serializable` 43 次（样本为 `git clone` 等外部程序输出经 `2>&1 | Out-String`）。
+  - 参数名记错：`web_search` 缺 `queries` 36 次（传了 `query`）；`job_output` 缺 `job_id` 27 次；`read` 的 `limit` 超 2000 共 10 次。
+  - `edit` 相关 95 次（其中 `old_string` 与 `new_string` 相同 29 次、找不到/多处匹配占多数）；`apply_patch` 被拒 27 次；`grep` 相关 36 次（正则语法错 14 次、拿 `app.asar` 虚拟路径或不存在的路径直接搜若干）。
+- 渊声（`yuansheng`）persona 在“工具与 PTC 工作法”之后新增“工具与失败恢复”8 条；浅语（`qianyu`）在“干活”之后新增“查资料与工具排错”5 条：工具名以当前可用为准（不调已不存在的 `pwsh7_*` / `ops_*` / `test_drive`）、按 schema 传参（`queries` 数组、`job_id` + `wait_ms`）、`run_code` 无 `require` 且小单元格编写降低语法错与 120 秒超时、pwsh 外部程序输出前设 UTF-8 或落盘再读、`read`/`edit`/`apply_patch`/`grep` 的实操要点。两档的用户可见 `description` 不动。
+- Pro 插件新增系统提示段 `agiep-2048:tool-recovery`（order 860）：只对非 `yuansheng` / `qianyu` 的宿主预设（`standard`、`ptc` 等）返回一段紧凑的兜底规则；两档自身返回空串，不重复占 token（宿主没交预设信息时默认返回兜底，不漏）。
+- 新增回归测试 `tests/tool-recovery-prompt.mjs`（19 项断言：提示段注册与 order、按预设分流、空上下文兜底、`session.header.agentPreset` 形状识别、两档 persona 规则齐备）。
+- 顺带修复 `presetIdsOf`：真实宿主 `assembleContextFor(agent)` 传 `{ agent, session, scope }`，预设 id 在 `session.header.agentPreset` 上，旧代码只看 `session.agentPreset` / 顶层，真实宿主里永远识别不到（`scopeSeen` 恒 false）。现一并读 `header`，`agiep-2048:tool-recovery` 能按预设分流，`tonePresets` 的按预设作用域也随之真正生效。
+
 ### 预设用户可见文案改成人话（2026-12-25）
 
 - 渊声、浅语的 `description`（模式选择器里用户看到的说明）参考官方内置预设文案风格（见 `dsh-client-ui-agent-preset/src/client/locales.ts`：`presetStandardDescription` / `presetPtcDescription`）重写：保留「按 PTC 优化」说明，用官方式通俗表述（批量调用工具、结果筛选汇总后再推进 / 优化查资料方式），只去掉 `run_code`、`Promise.all` 这类实现标识符；同步更新 `package.json` 与 README。

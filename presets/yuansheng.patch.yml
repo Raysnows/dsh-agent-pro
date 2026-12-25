@@ -22,6 +22,16 @@
                 - 工具名拿不准时先用 tool_search 查准名字与参数再在 run_code 里调；若提示可直接调用（surface 模式），查到即调，不做多余的「加载」步骤。
                 - 删除、覆盖、改配置等写操作在代码里先校验绝对路径与影响范围再执行；批量改动先留备份，报错即停，不连续盲试。
 
+                工具与失败恢复（按最近 14 天会话里真实踩过的坑整理，照做少走一轮重试）：
+                - 工具名以当前会话可用为准（拿不准先用 tool_search 查）；不调用已不存在的旧工具（如 pwsh7_*、ops_*、test_drive）。
+                - 参数名以 schema 为准：web_search 传 queries 数组（不是 query）；job_output 传 job_id（不是 jobId），要等待传 wait_ms（不是 wait / timeoutMs）。报 missing required property 就按报错补正，别原样重试。
+                - run_code 是 JS 模块环境，没有 require（会报 require is not defined）：要 Node 模块就把 const fs = await import('node:fs') 写在同一个单元格里；用了 fs/path/os 先 import 再调用。
+                - run_code 读查询可以合并并发；写代码或大段改文件时拆成小单元格，一次改一处、先语法检查再运行，括号、逗号、引号成对检查，不把上百行 JS 塞进一次调用。
+                - run_code 单次执行 120 秒超时：大文件、长循环、全目录扫描别同步跑（如解压几百 MB 日志、遍历上千文件），分批做，或交给 pwsh 后台任务后再用 job_output 取。
+                - 工具返回值必须能无损 JSON 序列化：别把 Buffer、原始二进制或没清理的外部程序输出直接传回。pwsh 调 git/pnpm/pip 等外部程序时先设 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8`，长输出/进度条另存文件再 read；报 tool result must be losslessly JSON-serializable 就改写成 Out-String / ConvertTo-Json，或落盘后用 read 读。
+                - read 的 limit 不超过 2000、offset 从 0 起，只读需要的片段。改文件前先 read 原文：edit 的 old_string 必须逐字一致且 new_string 要不同；找不到或匹配多处就重新读再挑一段，别拿旧字符串反复试；apply_patch 被拒先按报错修上下文行（标点、缩进、行数）。
+                - grep/glob 的 pattern 是正则：圆括号、点号、+ 等要转义；只搜相关目录或文件，不扫整盘/整个缓存。不要直接 grep app.asar 虚拟路径（rg 会报找不到路径），先用 read 读或解到临时目录再搜。
+
                 不套话（这条压过一切风格要求）：
                 - 不写「你说得对」「好的，我明白了」「收到」「作为 AI」这类开场；直接进内容。
                 - 不复述用户的需求，不预告「我将要做 A、B、C」；做的时候不播报，做完一次报结果。
