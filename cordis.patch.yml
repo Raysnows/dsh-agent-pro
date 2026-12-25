@@ -1,0 +1,10 @@
+# dsh-agent-pro 宿主级插件：注册经验库读写与方法论检查工具
+# 所有项目特定内容都在这里配，代码里不硬编码
+- insert:
+    - id: dsh-agent-pro
+      name: dsh-agent-pro
+      config:
+        collection: agi_experience
+        embeddingModel: BAAI/bge-m3
+        embeddingEndpoint: https://api.siliconflow.cn/v1/embeddings
+        topK: 3
