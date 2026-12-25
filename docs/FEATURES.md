@@ -41,7 +41,7 @@
 
 只有这两档。旧 id `forge` / `forge-chat` 的兼容档已删除（对应 patch 文件在回收站），`tools/gen-preset-alias.mjs` 只留给历史记录，不再生成任何东西。
 
-两档预设的 persona 各有一段「工具与失败恢复」规则（依据 2026-12-25 近 14 天会话失败统计整理）。Pro 插件另注册 `agiep-2048:tool-recovery` 系统提示段（order 860）：仅对非 `yuansheng`/`qianyu` 预设返回兜底规则，两档自身返回空串避免重复。
+Pro 插件注册 `agiep-2048:tool-recovery` 系统提示段（order 860），规则依据 2026-12-25 近 14 天会话失败统计整理：**对所有预设无条件生效**（官方 `standard`/`ptc`、渊声/浅语、第三方与自定义预设、子代理会话一律同一段，不按 `presetId` 过滤）；规则单一来源在此，两档 persona 不再内嵌重复内容。
 
 ## 工具
 
