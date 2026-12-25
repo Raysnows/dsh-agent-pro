@@ -831,7 +831,7 @@ export function runWorktreeSetup(repo, wtPath, opts) {
     const c = String(cmd || '').trim();
     if (!c) continue;
     try {
-      // 下载源 / 代理：设置在「设置 → AGI 探索 2048 → 下载」里；这里只是把它们注入环境，
+      // 下载源 / 代理：设置在「设置 → 智能体Pro → 下载」里；这里只是把它们注入环境，
       // 让 worktree 初始化里的 npm install / pip install 走你配的镜像（不改全局 npm 配置）
       const dl = (opts && opts.download) || {};
       const extraEnv = { ROOT_WORKTREE_PATH: repo };

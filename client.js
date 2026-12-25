@@ -1,7 +1,7 @@
 
 /**
  * client.js — dsh-agent-pro 的浏览器半边（工作区里唯一的前端文件，约 5 千行）。
- * 挂载点：设置 →「AGI 探索 2048」独立分区（settings.section，自己渲染设置页）、
+ * 挂载点：设置 →「智能体Pro」独立分区（settings.section，自己渲染设置页）、
  * 会话顶部「团队」tab（conversation.view）、侧栏会话行团队标识（sidebar.session.row.leading）、
  * 以及右上角悬浮球/浮窗（记忆页 + 团队面板，自挂载）。
  * 不注册 plugins.row.config：插件的 Config 表单由宿主按 schema 自动生成，自定义设置页走 settings.section。
@@ -1010,7 +1010,7 @@ window.__ModuleLoader__.load({
               border: '1px solid ' + line, flex: '0 0 auto' } }, h(WhaleIcon, { size: 30 })),
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
-              h('span', { style: { fontSize: '14px', fontWeight: 600 } }, 'AGI 探索 2048'),
+              h('span', { style: { fontSize: '14px', fontWeight: 600 } }, '智能体Pro'),
               h('span', { style: { position: 'relative', display: 'inline-flex' } },
                 h('button', { type: 'button', 'aria-label': '这一页管什么', 'aria-expanded': showHelp ? 'true' : 'false',
                   onMouseEnter: function () { setShowHelp(true) },
@@ -2680,13 +2680,13 @@ window.__ModuleLoader__.load({
       const switchView = function (next) { setView(next); setTeamMenu(null) }
 
       // 齿轮：宿主 0.3 的 settings.notice 是单槽，常被内置账号通知占用；同优先级注册会让整个插件同步失败。
-      // 不抢槽：通过 sidebar.settings 的 shell store 调 openSection 直达「AGI 探索 2048」；
+      // 不抢槽：通过 sidebar.settings 的 shell store 调 openSection 直达「智能体Pro」；
       // 宿主不提供这条内部路径时才退回指路提示。
       const openHostSettings = function (e) {
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
         setOpen(false)
         if (window.__agiepOpenHostSettings && window.__agiepOpenHostSettings(SECTION_ID)) return
-        agiepToast('请从宿主左下角入口打开「设置」→「AGI 探索 2048」')
+        agiepToast('请从宿主左下角入口打开「设置」→「智能体Pro」')
       }
 
       // 球是常驻入口：一个团队都没有也挂着 —— 点开就是「还没有团队 + 新建团队」那张卡。
@@ -2756,7 +2756,7 @@ window.__ModuleLoader__.load({
                       'aria-haspopup': 'menu', 'aria-expanded': teamMenu ? 'true' : 'false',
                       onClick: openTeamMenu }, '⋯')
                   : null,
-                h('button', { type: 'button', className: 'agiep-float-set', title: '打开插件设置页（设置 → AGI 探索 2048）', 'aria-label': '打开插件设置页',
+                h('button', { type: 'button', className: 'agiep-float-set', title: '打开插件设置页（设置 → 智能体Pro）', 'aria-label': '打开插件设置页',
                   onClick: openHostSettings }, ICON_SLIDERS),
                 h('button', { type: 'button', className: 'agiep-float-x', title: '收起（Esc）', 'aria-label': memView ? '收起记忆面板' : '收起团队面板',
                   onClick: function () { setOpen(false) } }, '✕')),
@@ -6006,7 +6006,7 @@ window.__ModuleLoader__.load({
       // 设置页：自己一页（宿主的插件页只显示 Config 行，不给我们页面；其它插件也都是自己注册 settings.section）
       ctx.slots.inject('settings.section', function () {
         return ctx.slots.register(
-          { name: 'settings.section', id: SECTION_ID, order: 62, label: function () { return 'AGI 探索 2048' } },
+          { name: 'settings.section', id: SECTION_ID, order: 62, label: function () { return '智能体Pro' } },
           AgiepSettingsPageSafe,
         )
       })

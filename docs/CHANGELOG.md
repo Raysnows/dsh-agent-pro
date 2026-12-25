@@ -17,6 +17,11 @@
 - 扩展侧修复按 `_` 前缀碎片切桶却套包名标签导致的同名重复行（如十几个 `dsh-free-search`）：未命中命名组的工具改为按来源包归入 `pkg:<包名>`（同包合并、跨包同前缀不混组），未找到来源包的动态 `mcp` 工具归入 `MCP 工具（动态）`，标签全局唯一。
 - 验证：扩展单测 17/17 通过；新增 `tools/test-live-plugin-install.mjs` 在 Electron Node 下 `runProfile` 启动真实宿主临时 profile，用 `pluginManager.installBundle` 真在线安装两个本地测试插件（`install=applied`、无需重启），立即 `refresh()` 即各自成组（A 的 3 个不同前缀合 1 组 size 3，B 的 `alpha_z9` 与 A 的 `alpha_x1` 同前缀却各归各包），标签与 id 无重复，`removeBundle`（`applied`）后分组立即消失（9/9 通过）。
 
+### 设置页显示名改为「智能体Pro」（2026-12-25）
+
+- 主插件已更名 `dsh-agent-pro`，设置页入口/页头/提示与文档里的旧界面名「AGI 探索 2048」全部替换为「智能体Pro」；底层 `SECTION_ID`（`agi-exp2048`）与 HTTP 路由不变，已有跳转不受影响。
+- 独立扩展 `dsh-ondemand-tools`：来源索引改认 `dsh-agent-pro`（`tool_`/`experience_`/`dialectic_`/`jargon_`/`team_` 不再指向 `dsh-agi-exp2048`），默认 `agi` 组显示名改为「智能体Pro」，老配置里的「AGI 探索」组名自动迁移；README 与设置页提示同步新名。
+
 ### 「工具加载」页去冗余提示与计数修正（2026-12-25）
 
 - 已连接状态不再放大段说明 Callout，页头说明收成一行；控制行只留总开关、内联小字「已连接扩展 v…」与右侧「刷新」；统计行改为直观短口径「下发 X 个 · 收起 Y 个 · Z 组」，底部保护名单压成一行。安装引导卡同步删去重复解释段落。
