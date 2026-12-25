@@ -6,7 +6,7 @@
       config:
         id: yuansheng
         name: '渊声'
-        description: 干活档（按 PTC 程序化工具调用优化）：工具直接写进 run_code 并行与串接批量执行，少轮次少占上下文；跑命令、改代码、分工协作、出 Office 先做完再汇报
+        description: '干活档：写代码、改 bug、查资料、处理文件、跑多步任务都交给它。手脚麻利不废话，做完一次把结果和依据讲清楚'
         order: 7
         plugins:
           - id: persona

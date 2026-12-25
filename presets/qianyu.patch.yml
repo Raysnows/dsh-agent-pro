@@ -6,7 +6,7 @@
       config:
         id: qianyu
         name: '浅语'
-        description: 聊天与文案档：说话像人、不堆术语不端着；问事、理思路、写文案、顺手查资料都行，只在你要它动手时才动手
+        description: '聊天档：日常问答、聊天解闷、理思路、写文案都合适。说话像人、不拽词不端着，你让它动手它才动手'
         order: 8
         plugins:
           - id: persona
