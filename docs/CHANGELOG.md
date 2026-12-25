@@ -2,6 +2,10 @@
 
 > 最后更新：2026-12-25。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
 
+### 预设用户可见文案改成人话（2026-12-25）
+
+- 渊声、浅语的 `description`（模式选择器里用户看到的说明）参考官方内置预设文案风格（见 `dsh-client-ui-agent-preset/src/client/locales.ts`：`presetStandardDescription` / `presetPtcDescription`）重写：保留「按 PTC 优化」说明，用官方式通俗表述（批量调用工具、结果筛选汇总后再推进 / 优化查资料方式），只去掉 `run_code`、`Promise.all` 这类实现标识符；同步更新 `package.json` 与 README。
+
 ### 更名 dsh-agent-pro 与预设文案 PTC 优化（2026-12-25）
 
 - npm 包名、loader 行 `id`、插件 `export const name` 与前端模块 id 由 `dsh-agi-exp2048` 统一更名为 `dsh-agent-pro`（首次公开发布包名；内部服务/HTTP `/api/agiep-2048/*` 路由与 `$DSH_HOME/agi-explore` 数据目录保持不变，经验库与配置不丢）。设置页副标题包名同步更新为 `dsh-agent-pro`。

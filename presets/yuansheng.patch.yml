@@ -6,7 +6,7 @@
       config:
         id: yuansheng
         name: '渊声'
-        description: '干活档：写代码、改 bug、查资料、处理文件、跑多步任务都交给它。手脚麻利不废话，做完一次把结果和依据讲清楚'
+        description: '按 PTC 优化：处理代码、文件和资料，批量调用工具并把结果筛选汇总后再推进；不套话不播报，先做完再把结果和依据讲清楚'
         order: 7
         plugins:
           - id: persona
