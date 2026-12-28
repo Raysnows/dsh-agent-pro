@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
     // ── 团队（会话页 tab） ──────────────────────────────────────────────
     // 编队（dsh-context）看的是子代理树；这里是真会话：成员有角色、有任务、有负责人。
     const TEAM_TAB = 'dsh-agiep-2048-team'
+    const TEAM_LEFT = 'dsh-agiep-2048-team-left'
 
     const S = {
       // 全部用"阴影环"代替描边：亮/暗主题下都由底色对比出边，不靠一条硬边线（暗色下白描边特别脏）
@@ -5206,6 +5207,139 @@ window.__ModuleLoader__.load({
     }
 
 
+    function TeamEntry(props) {
+      const sid = String((props && (props.sessionId || (props.session && props.session.id))) || '').replace(/^session-/, '')
+      const [open, setOpen] = react.useState(false)
+      const [data, setData] = react.useState({ teams: [] })
+      const [busy, setBusy] = react.useState(false)
+      const [err, setErr] = react.useState(null)
+      const [creating, setCreating] = react.useState(false)
+      const [models, setModels] = react.useState([])
+      const [pos, setPos] = react.useState(null)
+      const boxRef = react.useRef(null)
+      const popRef = react.useRef(null)
+      const hostRef = react.useRef(null)
+
+      function load() {
+        fetch('/api/agiep-2048/team', { headers: { accept: 'application/json' } })
+          .then(function (r) { return r.json() })
+          .then(function (j) { if (j && j.ok) setData({ teams: j.teams || [] }) })
+          .catch(function () {})
+      }
+      function loadModels() {
+        fetch('/api/agiep-2048/models', { headers: { accept: 'application/json' } })
+          .then(function (r) { return r.json() })
+          .then(function (j) { if (j && j.ok) setModels(j.groups || []) })
+          .catch(function () {})
+      }
+      react.useEffect(function () { load() }, [])
+
+      react.useEffect(function () {
+        if (!open) return
+        const close = function () { setOpen(false) }
+        const insideCascade = function (target) {
+          return !!(target && target.closest && target.closest('.agiep-model-menu'))
+        }
+        const onDown = function (e) {
+          if (boxRef.current && boxRef.current.contains(e.target)) return
+          if (popRef.current && popRef.current.contains(e.target)) return
+          if (insideCascade(e.target)) return
+          setOpen(false)
+        }
+        const onScroll = function (e) {
+          const inner = popRef.current
+          if (inner && (inner === e.target || inner.contains(e.target))) return
+          if (insideCascade(e.target)) return
+          setOpen(false)
+        }
+        document.addEventListener('mousedown', onDown)
+        window.addEventListener('resize', close)
+        window.addEventListener('scroll', onScroll, true)
+        return function () {
+          document.removeEventListener('mousedown', onDown)
+          window.removeEventListener('resize', close)
+          window.removeEventListener('scroll', onScroll, true)
+        }
+      }, [open])
+
+      const teams = data.teams || []
+      const mine = sid ? teams.filter(function (t) { return (t.members || []).some(function (m) { return m.sessionId === sid }) }) : []
+      const bound = mine[0] || null
+
+      const row = function (t) {
+        const on = bound && bound.id === t.id
+        return h('div', {
+          key: t.id,
+          style: { padding: '6px 8px', borderRadius: '6px', fontSize: '12px',
+            background: on ? 'var(--dsw-alias-bg-layer-1, #f3f4f6)' : 'transparent' },
+        },
+          h(TeamTag, { tag: t.tag, size: 15 }),
+          h('span', { style: { marginLeft: '6px' } }, t.name),
+          h('span', { style: { marginLeft: '6px', color: '#9ca3af' } }, '（' + (t.members || []).length + ' 人）' + (on ? ' · 本对话' : '')))
+      }
+
+      return h('div', { ref: boxRef, style: { position: 'relative', display: 'inline-flex' } },
+        h('button', {
+          type: 'button',
+          title: bound ? '本对话已绑定团队：' + bound.name : '给这个新对话分配一个团队',
+          style: {
+            display: 'inline-flex', alignItems: 'center', gap: '4px', height: '26px', padding: '0 6px',
+            fontSize: '13px', fontWeight: 400, lineHeight: '1', cursor: 'pointer', borderRadius: '6px',
+            border: '1px solid transparent',
+            background: open ? 'var(--dsw-alias-bg-layer-1, rgba(0,0,0,.05))' : 'transparent',
+            color: 'var(--dsw-alias-label-primary, #1f2329)',
+          },
+          onMouseEnter: function (e) { e.currentTarget.style.background = 'var(--dsw-alias-bg-layer-1, rgba(0,0,0,.05))' },
+          onMouseLeave: function (e) { if (!open) e.currentTarget.style.background = 'transparent' },
+          onClick: function () {
+            if (!open && boxRef.current) {
+              const r = boxRef.current.getBoundingClientRect()
+              const W = Math.min(380, window.innerWidth - 16)
+              // 贴回按钮：面板右缘留 8px 紧挨按钮左缘；左边放不下就夹到视口内
+              let left = r.left - W - 8
+              if (left < 8) left = Math.max(8, Math.min(r.left, window.innerWidth - W - 8))
+              // 竖直方向上抬一点，让它跟按钮大致居中
+              const top = Math.max(8, r.top - 56)
+              const maxH = Math.min(Math.round(window.innerHeight * 0.7), window.innerHeight - top - 16)
+              setPos({ top: top, left: left, width: W, maxHeight: Math.max(220, maxH) })
+            }
+            setOpen(!open)
+            if (!open) { load(); loadModels() }
+          },
+        },
+          h('svg', { width: 13, height: 13, viewBox: '0 0 16 16', 'aria-hidden': 'true', style: { opacity: .85 } },
+            h('circle', { cx: 5.5, cy: 5, r: 2.2, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+            h('path', { d: 'M1.8 13c0-2 1.6-3.4 3.7-3.4S9.2 11 9.2 13', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+            h('path', { d: 'M11 4.2c1.2 0 2.2 1 2.2 2.2S12.2 8.6 11 8.6', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, opacity: .75 }),
+            h('path', { d: 'M11.4 11.2c1.6.2 2.8 1.2 2.8 2.6', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, opacity: .75 })),
+          h('span', null, bound ? bound.name : '团队'),
+          h('span', { style: { fontSize: '9px', opacity: .55 } }, '▾')),
+        open
+          ? h(Portal, null, h('div', {
+              ref: popRef,
+              id: 'agiep-team-popover',
+              onMouseDown: function (e) { e.stopPropagation() },
+              style: { position: 'fixed', zIndex: 9999, top: (pos ? pos.top : 0) + 'px', left: (pos ? pos.left : 0) + 'px',
+                width: (pos && pos.width ? pos.width : 320) + 'px', maxWidth: 'calc(100vw - 16px)',
+                maxHeight: (pos && pos.maxHeight ? pos.maxHeight : 480) + 'px', overflow: 'auto',
+                background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-2, #fff))',
+                border: '1px solid var(--dsw-alias-border-l2, #e5e7eb)',
+                borderRadius: '10px',
+                boxShadow: '0 16px 40px rgba(0,0,0,.22), 0 4px 12px rgba(0,0,0,.14), 0 0 0 1px var(--dsw-alias-border-l2, rgba(0,0,0,.06))',
+                padding: '8px', display: 'flex',
+                flexDirection: 'column', gap: '6px' },
+            },
+              h('div', { style: { fontSize: '11px', color: '#9ca3af' } },
+                sid ? (bound ? '本对话属于：' + bound.name : '本对话不属于任何团队') : '拿不到会话 id'),
+              teams.length ? teams.map(row) : h('div', { style: { fontSize: '12px', color: '#9ca3af', padding: '6px 8px' } }, '还没有团队'),
+              h('div', { style: { borderTop: '1px solid var(--dsw-alias-border-l2, #eee)', paddingTop: '6px' } },
+                creating
+                  ? h(CreateForm, { sessionId: sid, models: models, onRefresh: loadModels, onCancel: function () { setCreating(false) }, onCreated: function () { setCreating(false); notifyTeamsChanged(); load() } })
+                  : h('button', { type: 'button', style: S.btnGhost, onClick: function () { loadModels(); setCreating(true) } }, '+ 新建团队')),
+              err ? h('div', { style: S.err }, err) : null))
+          : null)
+    }
+
     /** 团队存档变了（建队 / 删队 / 改标签）：立刻作废 60 秒标签缓存，并叫醒所有在看的人重取一次。
      *  不广播的话：删完队，侧栏那排团队色条 / 小方块还要再挂最多 60 秒；
      *  插槽里的方块是 React 渲染的、没有观察器兜底，更要等到那一行重挂才会消失（用户报的「删队后留旗帜」）。 */
@@ -6035,9 +6169,15 @@ window.__ModuleLoader__.load({
         )
       })
 
-      // 2026-12-14：不再注册 conversation.hero.options 的「团队」按钮。
-      // 它和会话顶部的「团队」tab 是同一套面板的两个入口，DSH 0.3 又自带 agent-team 的模型菜单项，
-      // 新会话那一行里同时出现两个「团队」，用户报「前面那个是旧的多余」。入口统一留给顶部 tab + 气泡。
+      // 新会话那一行里、workspace 与「模式(PTC)」之后的右侧紧凑位：团队入口 + 新建团队表单。
+      // DSH 0.4 已没有自带 agent-team 的菜单项（实测 0.4.0-alpha.1 只有 worktree-ui 注册 hero.options），
+      // 2026-12-14 为防重复撤掉的那个入口重新挂上，右上角「团队」可直达新建团队。
+      ctx.slots.inject('conversation.hero.options', function () {
+        return ctx.slots.register(
+          { name: 'conversation.hero.options', id: TEAM_LEFT, order: 10, label: function () { return '团队' } },
+          TeamEntry,
+        )
+      })
 
       // 会话顶部 tab（排在 dsh-context 的「编队」右边）。内容按「本对话绑定的团队」过滤：
       // 没绑定的对话只显示绑定向导，不会看到别人的团队。

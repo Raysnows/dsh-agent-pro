@@ -46,6 +46,11 @@
 - 主插件已更名 `dsh-agent-pro`，设置页入口/页头/提示与文档里的旧界面名「AGI 探索 2048」全部替换为「智能体Pro」；底层 `SECTION_ID`（`agi-exp2048`）与 HTTP 路由不变，已有跳转不受影响。
 - 独立扩展 `dsh-ondemand-tools`：来源索引改认 `dsh-agent-pro`（`tool_`/`experience_`/`dialectic_`/`jargon_`/`team_` 不再指向 `dsh-agi-exp2048`），默认 `agi` 组显示名改为「智能体Pro」，老配置里的「AGI 探索」组名自动迁移；README 与设置页提示同步新名。
 
+### 新会话右上角恢复「团队」入口（2026-12-28）
+
+- `plugin/client.js`：把 2026-12-14 撤下的 `conversation.hero.options` 注册重新挂上（`TeamEntry` 从 git 历史恢复）：新会话行右侧出现「团队 ▾」，下拉列出团队与「+ 新建团队」表单，可直接在新对话里建队。撤下是因为当时 DSH 0.3 自带 agent-team 菜单项会重复；实测 DSH 0.4.0-alpha.1 该槽只有宿主的 worktree-ui 注册，不再重复。
+- 工作区快捷选择：宿主新会话行的文件夹下拉（截图里的 `Agi ▾`，`conversation.hero.workspace` 的 WorkspaceChip）就是快捷选工作区的按钮；选好后建队的成员跟随当前会话目录，插件不再另设按钮；`成员默认工作目录` 留空只作兜底。
+
 ### 「工具加载」页去冗余提示与计数修正（2026-12-25）
 
 - 已连接状态不再放大段说明 Callout，页头说明收成一行；控制行只留总开关、内联小字「已连接扩展 v…」与右侧「刷新」；统计行改为直观短口径「下发 X 个 · 收起 Y 个 · Z 组」，底部保护名单压成一行。安装引导卡同步删去重复解释段落。
