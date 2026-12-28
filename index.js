@@ -188,6 +188,33 @@ function approvalLogPathFor(cfg) {
 // 提示词段的预设判定是否真的拿到过会话预设（/prompttext 自检回它；供设置页如实显示）
 let toneScopeSeen = false
 
+/** 宿主已登记的工作区（只读，给建队表单的「选择工作区」用）：取 workspaceRegistry 的标题与主目录；拿不到就返回空数组（表单仍可留空跟随当前对话）。 */
+function listHostWorkspaces(ctx) {
+  const out = []
+  try {
+    const reg = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
+    if (!reg || typeof reg.list !== 'function') return out
+    for (const w of reg.list() || []) {
+      if (!w) continue
+      let dir = ''
+      try {
+        if (reg.environments && typeof reg.environments.mainDirectory === 'function' && w.defaultEnvironmentId) {
+          dir = String(reg.environments.mainDirectory(w.defaultEnvironmentId) || '')
+        }
+      } catch { dir = '' }
+      if (!dir) {
+        try {
+          const env = reg.environments && typeof reg.environments.get === 'function' ? reg.environments.get(w.defaultEnvironmentId) : null
+          const res = env && Array.isArray(env.resources) ? env.resources : []
+          dir = String((res.find((r) => r && typeof r.path === 'string') || {}).path || '')
+        } catch { dir = '' }
+      }
+      if (dir && !out.some((x) => x.path === dir)) out.push({ id: String(w.id || ''), title: String(w.title || ''), path: dir })
+    }
+  } catch { /* 宿主没有这个服务时返回空表 */ }
+  return out
+}
+
 /** 单向联动入口：读独立扩展通过 ctx.provide('dshOndemandTools') 暴露的服务；主插件从不自己启动门控。 */
 function toolgateExtension(ctx) {
   try { return ctx && typeof ctx.get === 'function' ? (ctx.get('dshOndemandTools') || null) : null; } catch { return null; }
@@ -204,6 +231,10 @@ async function handleAct(ctx, cfg, req, res, mem) {
     try { payload = JSON.parse(raw); } catch { sendJson(res, 400, { ok: false, error: 'payload 不是合法 JSON' }); return; }
     const sc = ctx.get('sessionController');
 
+    if (op === 'workspaces') {
+      sendJson(res, 200, { ok: true, workspaces: listHostWorkspaces(ctx) });
+      return;
+    }
     if (op === 'create') {
       if (!sc || typeof sc.create !== 'function') { sendJson(res, 503, { ok: false, error: '宿主没有 sessionController' }); return; }
       sendJson(res, 200, await createTeam(sc, cfg, Object.assign({ via: 'panel' }, payload || {}), ctx, (payload && payload.sessionId) || null));

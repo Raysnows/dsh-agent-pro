@@ -3622,6 +3622,17 @@ window.__ModuleLoader__.load({
      */
     function CreateForm(props) {
       const [name, setName] = react.useState('')
+      // 工作区选择：'' = 跟随当前对话的工作区（默认）；选了具体目录则作为本次建队的显式 cwd
+      const [cwd, setCwd] = react.useState('')
+      const [wsList, setWsList] = react.useState([])
+      react.useEffect(function () {
+        let alive = true
+        fetch('/api/agiep-2048/act?op=workspaces', { headers: { accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null })
+          .then(function (j) { if (alive && j && j.ok && Array.isArray(j.workspaces)) setWsList(j.workspaces) })
+          .catch(function () { /* 拿不到就只留「跟随当前对话」 */ })
+        return function () { alive = false }
+      }, [])
       const [rows, setRows] = react.useState([
         { role: '检索下载', brief: '', model: null, preset: '' },
         { role: '代码', brief: '', model: null, preset: '' },
@@ -3660,6 +3671,7 @@ window.__ModuleLoader__.load({
         try {
           const created = await act('create', {
             sessionId: props.sessionId || null,
+            cwd: cwd || undefined,
             name: name.trim() || '未命名团队',
             // 标识是可选的：只用颜色时 symbol 传空串，颜色照样要带上（否则会话行上什么标记都没有）
             tag: { symbol: tagStyle === 'label' ? symbol : '', color: tagColor },
@@ -3724,6 +3736,13 @@ window.__ModuleLoader__.load({
               sec('团队名', '短名 · 2-8 字 · 会进成员会话标题 · 建完也能改', h('div', { className: 'agiep-cf-stack' },
                 h('input', { className: 'agiep-cf-in', placeholder: '「论文一期」', value: name,
                   onChange: function (e) { setName(e.target.value) } }))),
+              sec('工作区', '成员会话建在哪个目录；默认跟随当前对话', h('div', { className: 'agiep-cf-stack' },
+                h('select', { className: 'agiep-cf-in', 'aria-label': '成员工作区', title: '选择成员会话的工作区目录', value: cwd,
+                  onChange: function (e) { setCwd(e.target.value) } },
+                  h('option', { value: '' }, '跟随当前对话的工作区（默认）'),
+                  wsList.map(function (w) {
+                    return h('option', { key: w.id || w.path, value: w.path }, (w.title || w.path) + ((w.title && w.title !== w.path) ? ' · ' + w.path : ''))
+                  })))),
               // ① 会话标记
               sec('会话标记', '会话行上怎么认出这个队', h('div', { className: 'agiep-cf-stack' },
                 h('div', { className: 'agiep-cf-line' },
@@ -5294,14 +5313,18 @@ window.__ModuleLoader__.load({
           onClick: function () {
             if (!open && boxRef.current) {
               const r = boxRef.current.getBoundingClientRect()
-              const W = Math.min(380, window.innerWidth - 16)
-              // 贴回按钮：面板右缘留 8px 紧挨按钮左缘；左边放不下就夹到视口内
-              let left = r.left - W - 8
-              if (left < 8) left = Math.max(8, Math.min(r.left, window.innerWidth - W - 8))
-              // 竖直方向上抬一点，让它跟按钮大致居中
-              const top = Math.max(8, r.top - 56)
-              const maxH = Math.min(Math.round(window.innerHeight * 0.7), window.innerHeight - top - 16)
-              setPos({ top: top, left: left, width: W, maxHeight: Math.max(220, maxH) })
+              const M = 12
+              const vw = window.innerWidth, vh = window.innerHeight
+              // 大面板：宽到能放两列表单，但左右始终留出 M 的边距
+              const W = Math.min(760, Math.max(240, vw - M * 2))
+              const left = Math.max(M, Math.min(r.right - W, vw - W - M))
+              // 优先开在按钮下方；整块面板必须落在 [M, vh-M] 里，底边不越界也不被截断
+              const maxAll = Math.max(200, vh - M * 2)
+              const wantH = Math.min(660, maxAll)
+              let top = r.bottom + 8
+              if (top + wantH > vh - M) top = Math.max(M, vh - M - wantH)
+              const maxH = Math.min(wantH, vh - top - M)
+              setPos({ top: top, left: left, width: W, maxHeight: Math.max(200, maxH) })
             }
             setOpen(!open)
             if (!open) { load(); loadModels() }
@@ -5318,9 +5341,10 @@ window.__ModuleLoader__.load({
           ? h(Portal, null, h('div', {
               ref: popRef,
               id: 'agiep-team-popover',
+              className: 'agiep-team-pop',
               onMouseDown: function (e) { e.stopPropagation() },
               style: { position: 'fixed', zIndex: 9999, top: (pos ? pos.top : 0) + 'px', left: (pos ? pos.left : 0) + 'px',
-                width: (pos && pos.width ? pos.width : 320) + 'px', maxWidth: 'calc(100vw - 16px)',
+                width: (pos && pos.width ? pos.width : 720) + 'px', maxWidth: 'calc(100vw - 24px)',
                 maxHeight: (pos && pos.maxHeight ? pos.maxHeight : 480) + 'px', overflow: 'auto',
                 background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-2, #fff))',
                 border: '1px solid var(--dsw-alias-border-l2, #e5e7eb)',
@@ -5805,6 +5829,7 @@ window.__ModuleLoader__.load({
         '.agiep-cf-sub{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#9ca3af);}',
         '.agiep-cf-body{flex:1 1 auto;min-height:0;max-height:min(50vh,340px);overflow-y:auto;overscroll-behavior:contain;',
         '  display:flex;flex-direction:column;gap:9px;padding:1px 2px 2px;}',
+        '.agiep-team-pop .agiep-cf-body{max-height:min(58vh,460px);}',
         '.agiep-cf-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:9px;align-items:start;}',
         '.agiep-cf-col{display:flex;flex-direction:column;gap:9px;min-width:0;}',
         '.agiep-cf-sec{display:flex;flex-direction:column;gap:7px;padding:9px 10px;box-sizing:border-box;border-radius:11px;',
