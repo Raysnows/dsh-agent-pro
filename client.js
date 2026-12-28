@@ -3567,7 +3567,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '9px 12px', marginTop: '8px' } },
           row('新建成员的默认预设', sel(form.defaultPreset || 'yuansheng', (function () { const base = allPresetOpts.filter(function (p) { return !!p[0] }); if (form.defaultPreset && !base.some(function (p) { return p[0] === form.defaultPreset })) base.unshift([form.defaultPreset, form.defaultPreset]); return base })(), function (v) { put('defaultPreset', v) }), '建队时成员会话用哪个模式（来自宿主预设注册表）'),
           row('成员默认工作目录', h('input', { style: Object.assign({}, S.input, { flex: '0 0 auto', width: '100%' }), value: form.defaultCwd || '',
-            onChange: function (e) { put('defaultCwd', e.target.value) } }), '留空 = 当前用户主目录（支持 ~ 开头）'),
+            onChange: function (e) { put('defaultCwd', e.target.value) } }), '留空 = 跟随队长（当前会话）的工作目录；取不到用当前用户主目录（支持 ~ 开头）'),
           row('同时进行的成员任务上限', h('input', { type: 'number', min: 1, max: 64, style: Object.assign({}, S.input, { flex: '0 0 auto', width: '92px' }),
             value: form.maxInflight == null ? '' : form.maxInflight,
             onChange: function (e) { const n = Number(e.target.value); if (Number.isFinite(n) && n >= 1 && n <= 64) put('maxInflight', n) } }), '超过就排队，防止一起抢资源'),

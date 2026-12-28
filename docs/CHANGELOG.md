@@ -2,6 +2,12 @@
 
 > 最后更新：2026-12-25。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
 
+### 团队工作目录默认跟随队长（2026-12-28）
+
+- 建队（面板 / `team_create` 工具）与 `session_spawn` 不显式给 `cwd` 时，默认取发起会话（队长）的当前工作目录：工具调用读 `exec.agent.session.header.cwd`，面板建队按 `sessionId` 从宿主 `sessions` 服务取实时会话的 `session.header.cwd`；显式传的 `cwd` 仍优先，取不到队长目录才回落插件配置 `defaultCwd` → 当前用户主目录。
+- 负责人成员的团队存档补记 `cwd`（worktree 等按队长目录回落时不再只认 `defaultCwd`）；面板「成员默认工作目录」输入框说明改为「留空 = 跟随队长（当前会话）的工作目录；取不到用当前用户主目录（支持 ~ 开头）」，Config schema 说明同步。
+- 回归测试 `tests/first-contact.mjs` 增补：队长目录优先于 `defaultCwd`、显式 `cwd` 优先、无队长会话回落 `defaultCwd`、工具传入的队长目录生效。
+
 ### 工具失败恢复提示改为全部预设通用（2026-12-25）
 
 - 按用户要求「不光官方预设」：`agiep-2048:tool-recovery` 系统提示段改为**无条件对所有预设注入**——官方 `standard` / `ptc`、渊声/浅语、第三方与自定义预设、子代理会话、拿不到预设信息时一律返回同一段规则（885 字符）；删除原先按 `presetId` 分流（`yuansheng`/`qianyu` 返回空串）的逻辑，避免第三方/自定义预设因识别不到而漏掉。

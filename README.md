@@ -67,6 +67,7 @@ DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协�
 ## 数据文件（`$DSH_HOME` 默认 `~/.dsh`）
 
 路径配置（`dataDir` / `defaultCwd` / `builtinDir` / `secretsPath`）均支持 `~` 开头展开到当前用户主目录；`dataDir` 留空统一为 `$DSH_HOME/agi-explore`（作战手册 `harness.json` 也落在这里，不写进宿主启动目录）。
+建队 / `session_spawn` 不显式给 `cwd` 时，默认跟随队长（发起会话）的当前工作目录；取不到队长目录才用 `defaultCwd`，再取不到用当前用户主目录。
 内置 ONNX 向量模型首次点「下载内置模型」会自动下载权重与 `onnxruntime-node` 运行库（HuggingFace 官方站与镜像自动切换，自建镜像可用环境变量 `HF_ENDPOINT` 指定）；也可直接用 `none`（关键词检索，零依赖）或 Ollama / 云端 API。
 
 | 文件 | 内容 |

@@ -1640,9 +1640,30 @@ export const __test = { sessionsSnapshot, invalidateSessions, inflight, inflight
 export { teamView, createTeam, sendToMember, teamAssign, teamReport, teamSetModel, bindTeam, deleteTeam, attachToWorkspace, readTeams, writeTeams, previewOf, pressureOf, usageOf, modelTagsView, setModelTags, refreshModelTags, inferModelTags, modelTagView, readModelTags, boardAdd, boardUpdate, boardView, boardLines, stopMember, driveAllowed, teamFile, tierOf, tagsFor, modelNameOf, allowlistInfo, readAllowlistFile, writeAllowlistFile, allowlistFile };
 
 
-/** 工作目录解析：展开开头的 ~（别的用户直接填 ~/proj 也能用），再回落 defaultCwd / 当前用户 home。 */
-export function resolveCwd(input, cfg) {
-  return path.resolve(expandHome(input) || expandHome(cfg && cfg.defaultCwd) || os.homedir());
+/** 工作目录解析：展开开头的 ~（别的用户直接填 ~/proj 也能用）；显式目录 → 队长/发起会话目录 → defaultCwd → 当前用户 home。 */
+export function resolveCwd(input, cfg, fallback) {
+  return path.resolve(expandHome(input) || expandHome(fallback) || expandHome(cfg && cfg.defaultCwd) || os.homedir());
+}
+
+/** 队长的当前工作目录：取宿主实时会话的 session.header.cwd（取不到返回空串，由 resolveCwd 继续兜底）。 */
+function sessionCwdOf(ctx, sid) {
+  try {
+    const bare = String(sid || '').replace(/^session-/, '');
+    if (!bare) return '';
+    const store = ctx && typeof ctx.get === 'function' ? ctx.get('sessions') : null;
+    const live = store && typeof store.get === 'function' ? (store.get('session-' + bare) || store.get(bare)) : null;
+    const cwd = live && live.header && live.header.cwd;
+    return typeof cwd === 'string' ? cwd : '';
+  } catch { return ''; }
+}
+
+/** 工具调用方自己的会话目录（exec.agent.session）：建队/开独立会话没显式给 cwd 时默认跟随它。 */
+function execCallerCwd(exec) {
+  try {
+    const s = exec && exec.agent && exec.agent.session;
+    const cwd = s && s.header && s.header.cwd;
+    return typeof cwd === 'string' ? cwd : '';
+  } catch { return ''; }
 }
 
 /**
@@ -1756,7 +1777,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
   if (total > 7) return { ok: false, error: '最多 6 个成员 + 1 个负责人' };
   await pruneInflight();
   if (inflight.size + total > MAX_INFLIGHT) return { ok: false, error: '在跑的会话太多（上限 ' + MAX_INFLIGHT + '），先收掉一些' };
-  const cwd = resolveCwd(input.cwd, cfg);
+  const cwd = resolveCwd(input.cwd, cfg, input.callerCwd || sessionCwdOf(ctx, callerSid));
   if (!fs.existsSync(cwd)) return { ok: false, error: 'cwd 不存在：' + cwd };
 
   // 团队记忆继承（2026-12-21）：新队默认继承发起会话当前所在团队（含这些队自己继承来的）的团队记忆，
@@ -1900,7 +1921,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
         team.members.push({
           id: newId('m'), role: '负责人', preset: null, isLead: true, selfLead: true, model: null,
           brief: '拆分与分派：' + name, tasks: [], reports: [],
-          sessionId: selfLeadSid, workspaceId: null, createdAt: Date.now(),
+          sessionId: selfLeadSid, workspaceId: null, cwd: cwd, createdAt: Date.now(),
         });
         await sc.prompt(
           { requestId: randomUUID(), sessionId: 'session-' + selfLeadSid, mode: 'queue', content: [{ type: 'text', text: leadBrief }] },
@@ -1940,7 +1961,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
       team.members.push({
         id: newId('m'), role: '负责人', preset: leadPreset, isLead: true, model: leadModel,
         brief: '拆分与分派：' + name, tasks: [], reports: [], sessionId: String(sessionId).replace(/^session-/, ''),
-        workspaceId: leadAttached.workspaceId || null, createdAt: Date.now(),
+        workspaceId: leadAttached.workspaceId || null, cwd: cwd, createdAt: Date.now(),
       });
     } catch (e) {
       failures.push({ role: '负责人', error: String((e && e.message) || e).slice(0, 200) });
@@ -3416,7 +3437,7 @@ export function registerRouterTools(ctx, cfg = {}) {
       properties: {
         preset: { type: 'string', description: '预设：浅语 / 渊声（或 qianyu / yuansheng），也可以是任意已注册的预设 id' },
         prompt: { type: 'string', description: '派给这个会话的第一句话' },
-        cwd: { type: 'string', description: '工作目录，默认 ' + (cfg.defaultCwd || os.homedir()) },
+        cwd: { type: 'string', description: '工作目录，默认跟随发起会话（队长）的当前目录；取不到用插件配置 defaultCwd / 当前用户主目录' },
         label: { type: 'string', description: '可选标签，便于在返回值里认人' },
       },
       required: ['preset', 'prompt'],
@@ -3434,7 +3455,7 @@ export function registerRouterTools(ctx, cfg = {}) {
         const preset = (await buildPresetResolver(ctx))(rawPreset, cfg.defaultPreset);
         const prompt = String(args.prompt || '').trim();
         if (!prompt) return { ok: false, error: 'prompt 不能为空' };
-        const cwd = resolveCwd(args.cwd, cfg);
+        const cwd = resolveCwd(args.cwd, cfg, execCallerCwd(exec));
         if (!fs.existsSync(cwd)) return { ok: false, error: 'cwd 不存在：' + cwd };
 
         // 独立会话必须入队：开完没人管、没人验收、也没人回收，就是制造垃圾对话。
@@ -3605,7 +3626,7 @@ export function registerRouterTools(ctx, cfg = {}) {
       additionalProperties: false,
       properties: {
         name: { type: 'string', description: '团队名：按活命名的短名，2-8 字（「论文一期」「插件审计」）。它会进每个成员的会话标题，别写模型名、别写「xx组」「团队上下文」这类长描述' },
-        cwd: { type: 'string', description: '成员会话的工作目录，默认插件配置里的 defaultCwd' },
+        cwd: { type: 'string', description: '成员/负责人会话的工作目录，默认跟随发起会话（队长）的当前目录；取不到用插件配置 defaultCwd' },
         probe: { type: 'boolean', description: '测试用：把这次建的队标成探针队（成员 isProbe）。探针队的会话删队后可以整队回收，正常队员的会话永不回收。做验证/试跑时才用' },
         memoryFrom: { type: 'array', items: { type: 'string' }, description: '可选：新队继承哪些旧团队的团队记忆（teamId 列表）。不传=自动继承发起会话当前所在团队（含它们继承来的）；传 [] = 不继承' },
         lead: { type: 'boolean', description: '是否再开一个「负责人」会话做拆解与派活（智能指派）。开了以后成员任务可以留空，等负责人派' },
@@ -3676,7 +3697,7 @@ export function registerRouterTools(ctx, cfg = {}) {
         }
         // 调用者默认就是负责人（面板里要看得见这号人，权限申请也归它审）；
         // 显式要另开负责人会话时（lead:true）才不占用调用者
-        const input = Object.assign({ selfLead: args && args.lead !== true }, args || {});
+        const input = Object.assign({ selfLead: args && args.lead !== true }, args || {}, { callerCwd: execCallerCwd(exec) });
         return await createTeam(sc, cfg, input, ctx, sid);
       } catch (e) {
         return { ok: false, error: String(e && e.message ? e.message : e).slice(0, 400) };

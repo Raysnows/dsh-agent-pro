@@ -857,7 +857,7 @@ export const Config = z.object({
   stallAbortSec: z.number().default(DEFAULTS.stallAbortSec)
     .description('卡死自愈：一步开始后多少秒还没等到首个 token，就替用户取消这一轮（0 = 关；默认 240）。模型请求本身没有超时，卡住时只能重启，这个开关就是补这个口子'),
   defaultCwd: z.string().default(DEFAULTS.defaultCwd)
-    .description('session_spawn 的默认工作目录；留空 = 当前用户主目录'),
+    .description('建队 / 成员会话的兜底工作目录：默认先跟随队长（发起会话）的当前目录；留空 = 当前用户主目录'),
   defaultPreset: z.string().default(DEFAULTS.defaultPreset)
     .description('session_spawn / 建队成员不指定预设时默认用哪个预设 id（默认 yuansheng；也可填 standard / ptc 或任意已注册的预设 id；不存在时自动回退到宿主可用预设）'),
   leadModelAllowlist: z.string().default(DEFAULTS.leadModelAllowlist)
