@@ -1738,6 +1738,23 @@ async function attachToWorkspace(ctx, sessionId, cwd) {
   }
 }
 
+/** 新建的团队会话标题钉成职位名：sessionTitle.rename 以 user 来源固定标题，自动标题（从首句 prompt 截的「你是…」）不会再覆盖。 */
+function renameHostSession(ctx, sessionId, title) {
+  try {
+    const sessions = ctx && typeof ctx.get === 'function' ? ctx.get('sessions') : null
+    const st = ctx && typeof ctx.get === 'function' ? ctx.get('sessionTitle') : null
+    if (!sessions || !st || typeof st.rename !== 'function' || typeof sessions.get !== 'function') return false
+    const bare = String(sessionId || '').replace(/^session-/, '')
+    let sess = sessions.get('session-' + bare) || sessions.get(bare)
+    if (!sess) {
+      try { const agents = ctx.get('agents'); const ag = agents && typeof agents.get === 'function' ? agents.get('session-' + bare) : null; sess = ag && ag.session } catch { sess = null }
+    }
+    if (!sess) return false
+    st.rename(sess, String(title || '').trim())
+    return true
+  } catch { return false }
+}
+
 /** 组建团队：每个成员开一个独立会话；可选再开一个"负责人"会话做智能指派（planner→worker）。 */
 async function createTeam(sc, cfg, input, ctx, callerSid) {
   const name = String(input.name || '').trim() || '未命名团队';
@@ -1757,14 +1774,20 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
   const membersIn = Array.isArray(input.members) ? input.members : [];
   const pickPreset = await buildPresetResolver(ctx);
   const clean = membersIn
-    .map((m) => ({
-      role: String((m && m.role) || '').trim() || '成员',
-      preset: pickPreset(m && m.preset, cfg.defaultPreset),
-      brief: String((m && m.brief) || (m && m.task) || '').trim(),
-      model: m && m.model && m.model.provider && m.model.model
-        ? { provider: String(m.model.provider), model: String(m.model.model) }
-        : null,
-    }))
+    .map((m) => {
+      const role = String((m && m.role) || '').trim() || '成员'
+      const raw = String((m && m.brief) || (m && m.task) || '').trim()
+      return {
+        role,
+        preset: pickPreset(m && m.preset, cfg.defaultPreset),
+        // 任务留空：按职位名分工（brief 存职位名，auto 标记让首句 prompt 说明按职位负责）
+        brief: raw || role,
+        auto: !raw,
+        model: m && m.model && m.model.provider && m.model.model
+          ? { provider: String(m.model.provider), model: String(m.model.model) }
+          : null,
+      }
+    })
     .filter((m) => m.brief || useLead);
   if (!clean.length) return { ok: false, error: '至少要有一个成员' };
   // 没有负责人不能成团：要么发起方自己当负责人（selfLead），要么显式要一个负责人会话（lead:true）。
@@ -1840,6 +1863,8 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
       const created = await sc.create({ cwd: memberCwd, agentPreset: m.preset });
       const sessionId = String(created.sessionId);
       markInflight(sessionId);
+      // 标题用设定职位名（在发首句 prompt 之前钉住，自动标题「你是…」不会占位）
+      renameHostSession(ctx, sessionId, m.role);
       // 挂的是**源仓库**的工作区（不是 worktree 的路径）：侧栏靠团队标签区分，
       // 不给每个 worktree 单开一个工作区——那会把左栏撑满。
       const attachedTo = await attachToWorkspace(ctx, sessionId, cwd);
@@ -1853,7 +1878,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
         model = await applyModel(sc, sessionId, pick.provider, pick.model);
         if (model && pick.name) model.name = pick.name;
       }
-      const first = m.brief || '先待命，负责人马上给你派活；收到之前不要自己开工。';
+      const first = m.auto ? ('按你的职位「' + m.role + '」负责这项工作：直接按职位所指动手推进，负责人会补充细节或分派更细的活。') : m.brief;
       const reportHint = '\n\n（收尾时用 team_report 把结论写成摘要交回团队：做了什么、结论、关键证据。不要贴全文。需要知道队友进展时调 team_context。）';
       // 建队第一句话就带上队友名单与板上分工：不然每个成员都以为自己在单干
       const rosterBlock = ['【团队上下文】' + team.name + ' · 你是成员「' + m.role + '」',
@@ -1886,7 +1911,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
   if (useLead) {
     const leadPreset = pickPreset(input.leadPreset, 'yuansheng');
     const roster = team.members
-      .map((m) => '- ' + m.role + '（memberId: ' + m.id + '）' + (m.brief ? '：' + m.brief : '：待派活'))
+      .map((m) => '- ' + m.role + '（memberId: ' + m.id + '）' + (m.brief && m.brief !== m.role ? '：' + m.brief : '：按职位负责'))
       .join('\n');
     const leadBrief = [
       '你是团队「' + name + '」的负责人（lead）。成员：',
@@ -1948,6 +1973,8 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
       const created = await sc.create({ cwd, agentPreset: leadPreset });
       const sessionId = String(created.sessionId);
       markInflight(sessionId);
+      // 独立负责人会话的标题也按职位名「负责人」，不用首句「你是团队…」自动截断
+      renameHostSession(ctx, sessionId, '负责人');
       const leadAttached = await attachToWorkspace(ctx, sessionId, cwd);
       let leadModel = null;
       if (input.leadModel && input.leadModel.provider && input.leadModel.model) {

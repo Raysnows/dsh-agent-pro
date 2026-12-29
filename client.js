@@ -3728,7 +3728,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'agiep-cf', style: Object.assign({}, S.card, { gap: '9px', minHeight: 0 }) },
         h('div', { className: 'agiep-cf-head' },
           h('span', { className: 'agiep-cf-title' }, '新建团队'),
-          h('span', { className: 'agiep-cf-sub' }, '成员任务可留空，等负责人派 · 自动继承本对话所在团队的团队记忆')),
+          h('span', { className: 'agiep-cf-sub' }, '成员任务可留空（按职位名分工）· 自动继承本对话所在团队的团队记忆')),
         h('div', { className: 'agiep-cf-body' },
           h('div', { className: 'agiep-cf-cols' },
             // ── 左列：团队名 / 会话标记 / 成员 ──
@@ -3779,7 +3779,7 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'agiep-cf-prev-n' }, '检索下载'),
                     h('span', { className: 'agiep-cf-prev-hint' }, '颜色 + 短标识：再加一个方块'))))),
               // ② 成员
-              sec('成员', '最多 6 名 · 任务可留空，等负责人派', h('div', { className: 'agiep-cf-stack' },
+              sec('成员', '最多 6 名 · 任务留空按职位名分工', h('div', { className: 'agiep-cf-stack' },
                 rows.map(function (r, i) {
                   return h('div', { key: i, className: 'agiep-cf-mrow' },
                     h('div', { className: 'agiep-cf-mline' },
@@ -3820,8 +3820,8 @@ window.__ModuleLoader__.load({
                   ? h('div', { className: 'agiep-cf-hint', style: { color: '#b45309' } }, '这个入口拿不到当前对话 id（浮窗直接打开时会这样）：选「本对话」也只会新开一个负责人会话。想要本对话当负责人，先在对话里通过「团队」栏打开面板再建。')
                   : null,
                 h('span', { className: 'agiep-cf-hint' }, selfLead
-                  ? '负责人 = 这个对话：沿用它的预设与模型；成员任务可留空，建完它会先拆一遍再派。'
-                  : '新开一个负责人会话：由它拆任务、派活、审议；成员任务可留空。'),
+                  ? '负责人 = 这个对话：沿用它的预设与模型；成员任务可留空（按职位名分工），建完它会先拆一遍再派。'
+                  : '新开一个负责人会话：由它拆任务、派活、审议；成员任务可留空（按职位名分工）。'),
                 !selfLead
                   ? h('div', { className: 'agiep-cf-line' },
                       h('span', { className: 'agiep-cf-lab' }, '预设与模型'),
