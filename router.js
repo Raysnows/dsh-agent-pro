@@ -923,7 +923,22 @@ export function leadProtocolFor(sessionId) {
     '2. 看完目标就拆解并派活：按成员职责把可并行的活分出去，立刻 team_assign（能复用看板已有任务就带 taskId，否则新建）；首轮至少派出一条。不要只回一段计划、不要先自己动手、不要把活留给自己。',
     '3. 每一轮都先 team_list / team_board_list 看谁空闲、谁交了活：有空闲成员就补派；成员交回后 team_board_update approve/reject 验收，再派下一步。用户问进度或结论，先查完再答，不许凭印象。',
     '4. 催办、纠偏、补要求用 team_send；团内禁用 subagent，别绕开团队。',
+    '4.5 群聊里用户发话时：先用 team_say 回用户一句（说人话、说清怎么安排，别只在自己的会话里回），再派活/动手；全部做完后再用 team_say 简短说结果。群聊不是写报告，短、自然、别播报流水账。',
     '5. 只有没人可派（成员全在忙/暂停，或用户明确要你亲自做）才自己动手；动手前一句话向用户说明原因。开了负责人隔离开时，动手类工具会被直接拒绝。',
+  ].join('\n');
+}
+
+/** 团队群聊常驻规范（所有团队成员）：说人话、负责人先回用户再做再汇报、空闲队员顺手看群聊偶尔接话。 */
+export function teamChatFor(sessionId) {
+  const key = String(sessionId || '').replace(/^session-/, '');
+  if (!key) return '';
+  const data = readTeamsCached();
+  const inTeam = (data.teams || []).some((t) => (t.members || []).some((m) => sidOf(m) === key));
+  if (!inTeam) return '';
+  return [
+    '【团队群聊】群聊里说话用 team_say（看历史用 team_chat）。说人话、像同事聊天：短句、直奔重点；不要报告体、标题、编号列表，不要播报每一步。',
+    '用户或同事在群里发话时：负责人先用 team_say 回一句接住（说清怎么安排/准备做什么），再做；全部做完后再用 team_say 简短汇报结果。成员回复也用 team_say，别只在自己的会话里回。',
+    '队员空闲时顺手看一眼群聊（team_chat）：有能接的话、补充或发现就用 team_say 回一句；没必要就不用回。别刷屏，别每句都抢着接。',
   ].join('\n');
 }
 
@@ -1758,6 +1773,8 @@ function renameHostSession(ctx, sessionId, title) {
 /** 组建团队：每个成员开一个独立会话；可选再开一个"负责人"会话做智能指派（planner→worker）。 */
 async function createTeam(sc, cfg, input, ctx, callerSid) {
   const name = String(input.name || '').trim() || '未命名团队';
+  // 本次团队总任务（可选）：写进负责人/成员开场提示，面板与工具建队都能传
+  const task = String(input.task || '').trim().slice(0, 4000);
   const tag = {
     symbol: String((input.tag && input.tag.symbol) || '').trim().slice(0, 2) || '',
     color: /^#[0-9a-f]{3,8}$/i.test(String((input.tag && input.tag.color) || '')) ? String(input.tag.color) : '#2563eb',
@@ -1829,7 +1846,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
     }
   }
 
-  const team = { id: newId('team'), name: isProbeTeam ? ('探针：' + name) : name, tag, createdAt: Date.now(), memberModelMode, members: [],
+  const team = { id: newId('team'), name: isProbeTeam ? ('探针：' + name) : name, tag, createdAt: Date.now(), memberModelMode, ...(task ? { task } : {}), members: [],
     // 继承哪些旧团队的团队记忆（scopeCtx 读侧按它放行；新写入仍归本队）
     memoryFrom: inheritIds,
     // 成员权限申请谁来答：lead = 负责人代审（默认，不再逐条弹给用户）；user = 交给用户
@@ -1882,6 +1899,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
       const reportHint = '\n\n（收尾时用 team_report 把结论写成摘要交回团队：做了什么、结论、关键证据。不要贴全文。需要知道队友进展时调 team_context。）';
       // 建队第一句话就带上队友名单与板上分工：不然每个成员都以为自己在单干
       const rosterBlock = ['【团队上下文】' + team.name + ' · 你是成员「' + m.role + '」',
+        team.task ? ('【团队任务】' + team.task) : '',
         team.members.length ? ('队友：' + team.members.map(function (x) { return x.role; }).concat(['你']).join('、')) : '',
         '这条会话属于团队，不要自己开子代理；需要帮手请找负责人派。'].filter(Boolean).join('\n');
       await sc.prompt(
@@ -1916,6 +1934,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
     const leadBrief = [
       '你是团队「' + name + '」的负责人（lead）。成员：',
       roster,
+      ...(team.task ? ['', '【这次要完成的任务】', team.task] : []),
       '',
       '【铁律 · 先做这两件事，不要等用户提醒】',
       (selfLead
@@ -2451,19 +2470,28 @@ export async function teamSay(sc, input) {
   const mention = mentionsIn(text, members);
   const lead = members.find((m) => m.isLead === true) || null;
   const leadSid = lead ? sidOf(lead) : null;
-  const self = members.find((m) => sidOf(m) === from) || null;
+  // from 可能是成员 id（team_say 工具传的）也可能是会话 id，两种都认，否则负责人自己发言会被当成外部用户又投回给自己
+  const self = members.find((m) => m.id === from || sidOf(m) === from || ('session-' + sidOf(m)) === from) || null;
   // 先定投递名单，再落历史——历史里要记 to/reason，面板靠它显示小标
   let targets = [];
   let reason = 'none';
+  let lookers = [];   // 用户没点名时，空闲队员也看一眼群聊（可接话可不接，不刷屏）
+  const isSelf = function (m) { return !!(self && m && m.id === self.id) }
   if (mention.all) {
-    targets = members.filter((m) => sidOf(m) && sidOf(m) !== from);
+    targets = members.filter((m) => sidOf(m) && !isSelf(m));
     reason = 'all';
   } else if (mention.memberIds.length) {
-    targets = members.filter((m) => mention.memberIds.includes(m.id) && sidOf(m) !== from);
+    targets = members.filter((m) => mention.memberIds.includes(m.id) && !isSelf(m));
     reason = 'mention';
-  } else if (leadSid && leadSid !== from) {
+  } else if (lead && !isSelf(lead)) {
     targets = [lead];
     reason = 'default-lead';
+    if (!self) {
+      // 用户发话且没点名：空闲（未在跑、未暂停）的队员顺手看群聊；在忙的不打扰
+      let running = new Set();
+      try { for (const sum of await sessionsSnapshot()) if (sum && sum.running) running.add(String(sum.sessionId || '').replace(/^session-/, '')); } catch { /* 扫不到会话就当都空闲 */ }
+      lookers = members.filter((m) => m.id !== lead.id && m.id !== (self && self.id) && sidOf(m) && !m.pausedAt && !running.has(sidOf(m)));
+    }
   }
   const to = targets.map((m) => ({ id: m.id, role: m.role }));
   const entry = { t: Date.now(), from, text, mentions: mention.all ? 'all' : mention.memberIds, mode, to, reason };
@@ -2471,13 +2499,28 @@ export async function teamSay(sc, input) {
   const delivered = [];
   for (const m of targets) {
     try {
+      // 用户发的话由负责人接住：先在群里回用户一句再开工，做完再回一句（群聊只认 team_say 写入的记录）
+      const nudge = (m.isLead === true && !self)
+        ? '\n\n（先用 team_say 回用户一句：像同事聊天说人话，短一点，说清你怎么安排；回完再派活或动手。全部做完后再用 team_say 简短说一声结果，别把报告全文搬进群。）'
+        : '';
       await sc.prompt(
-        { requestId: randomUUID(), sessionId: refOf(m), mode, content: [{ type: 'text', text: '【群聊】' + (self ? self.role : from) + '：' + text }] },
+        { requestId: randomUUID(), sessionId: refOf(m), mode, content: [{ type: 'text', text: '【群聊】' + (self ? self.role : from) + '：' + text + nudge }] },
         new AbortController().signal,
       );
       markInflight(sidOf(m));
       delivered.push({ id: m.id, role: m.role, sessionId: sidOf(m) });
     } catch (err) { /* 单个投递失败不炸整次广播（成员会话可能已经没了） */ }
+  }
+  // 空闲队员：只看群聊、可接可不接；不要求完成任务，避免把聊天变成额外派活
+  for (const m of lookers) {
+    try {
+      await sc.prompt(
+        { requestId: randomUUID(), sessionId: refOf(m), mode: 'queue', content: [{ type: 'text', text: '【群聊】' + (self ? self.role : from) + '：' + text + '\n\n（你现在空闲，顺手看一眼群聊：有能接的话、补充或发现就用 team_say 回一句，像同事聊天、短一点；没有要说的就不用回，也不要做别的。）' }] },
+        new AbortController().signal,
+      );
+      markInflight(sidOf(m));
+      delivered.push({ id: m.id, role: m.role, sessionId: sidOf(m), optional: true });
+    } catch (err) { /* 单个投递失败不影响其他人 */ }
   }
   let note = '';
   if (!targets.length) {
@@ -2485,7 +2528,7 @@ export async function teamSay(sc, input) {
   } else if (!delivered.length) {
     note = '已记录（投递失败：成员会话可能已经结束）';
   }
-  return { ok: true, teamId: team.id, chatFile: teamChatFile(team.id), delivered, mentionAll: mention.all, reason, to, note };
+  return { ok: true, teamId: team.id, chatFile: teamChatFile(team.id), delivered, mentionAll: mention.all, reason, to, note, watchers: lookers.map((m) => ({ id: m.id, role: m.role })) };
 }
 
 // ---- 日志页：把成员会话的日志抽成"人看得懂的时间线" ----
@@ -3644,7 +3687,7 @@ export function registerRouterTools(ctx, cfg = {}) {
   ctx.tools.register({
     name: 'team_create',
     description:
-      '组建一个团队：每个成员开一个独立会话（各自上下文、各自日志、各自预设）并立刻派活。' +
+      '组建一个团队：每个成员开一个独立会话（各自上下文、各自日志、各自预设）并立刻派活；可用 task 说明这次团队要完成的总任务。' +
       '成员是真实 Session，不是子代理。建完用 team_list 看进度，用 team_send 追加指令。' +
       '新团队默认自动继承发起会话当前所在团队的团队记忆（换队不丢老队经验；不想要可传 memoryFrom:[]）。' +
       '要另开新队时先向用户申请（短队名 + 各成员职务分工），用户点头再建；队名按活命名、不要写模型名或「xx组」。',
@@ -3653,6 +3696,7 @@ export function registerRouterTools(ctx, cfg = {}) {
       additionalProperties: false,
       properties: {
         name: { type: 'string', description: '团队名：按活命名的短名，2-8 字（「论文一期」「插件审计」）。它会进每个成员的会话标题，别写模型名、别写「xx组」「团队上下文」这类长描述' },
+        task: { type: 'string', description: '这次团队要完成的总任务（一两句话）：写进负责人与成员的开场提示；不填则只按团队名和成员分工' },
         cwd: { type: 'string', description: '成员/负责人会话的工作目录，默认跟随发起会话（队长）的当前目录；取不到用插件配置 defaultCwd' },
         probe: { type: 'boolean', description: '测试用：把这次建的队标成探针队（成员 isProbe）。探针队的会话删队后可以整队回收，正常队员的会话永不回收。做验证/试跑时才用' },
         memoryFrom: { type: 'array', items: { type: 'string' }, description: '可选：新队继承哪些旧团队的团队记忆（teamId 列表）。不传=自动继承发起会话当前所在团队（含它们继承来的）；传 [] = 不继承' },
@@ -4049,8 +4093,8 @@ export function registerRouterTools(ctx, cfg = {}) {
   ctx.tools.register({
     name: 'team_say',
     description:
-      '往团队群里广播一句话：@某角色 = 只有它答；@all/@所有人 = 全体在线成员都收到；不 @ 任何人 = 只记到群聊（当公告栏）。' +
-      '成员答 "[pass]" 表示这轮跳过。群聊历史持久化（重启不丢），team_chat 工具或面板可看。',
+      '往团队群里说一句话：说人话、像同事聊天，短句直奔重点（不要报告体/编号清单）。@某角色 = 只有它答；@all/@所有人 = 全体在线成员都收到；不 @ 任何人 = 只记到群聊（当公告栏）。' +
+      '用户没点名时负责人会先收到，先用 team_say 回用户一句再做事、做完再简短说结果。成员空闲时也会看到群聊，可以顺手接一句。群聊历史持久化（重启不丢），team_chat 工具或面板可看。',
     parameters: {
       type: 'object',
       additionalProperties: false,

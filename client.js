@@ -3622,6 +3622,8 @@ window.__ModuleLoader__.load({
      */
     function CreateForm(props) {
       const [name, setName] = react.useState('')
+      // 本次团队总任务（可选）：写进负责人/成员开场提示，后端存 team.task
+      const [task, setTask] = react.useState('')
       // 工作区选择：'' = 跟随当前对话的工作区（默认）；选了具体目录则作为本次建队的显式 cwd
       const [cwd, setCwd] = react.useState('')
       const [wsList, setWsList] = react.useState([])
@@ -3673,6 +3675,7 @@ window.__ModuleLoader__.load({
             sessionId: props.sessionId || null,
             cwd: cwd || undefined,
             name: name.trim() || '未命名团队',
+            task: task.trim() || undefined,
             // 标识是可选的：只用颜色时 symbol 传空串，颜色照样要带上（否则会话行上什么标记都没有）
             tag: { symbol: tagStyle === 'label' ? symbol : '', color: tagColor },
             lead: true,
@@ -3736,6 +3739,10 @@ window.__ModuleLoader__.load({
               sec('团队名', '短名 · 2-8 字 · 会进成员会话标题 · 建完也能改', h('div', { className: 'agiep-cf-stack' },
                 h('input', { className: 'agiep-cf-in', placeholder: '「论文一期」', value: name,
                   onChange: function (e) { setName(e.target.value) } }))),
+              sec('本次任务', '整个团队这次要完成什么；会写进负责人与成员的开场提示', h('div', { className: 'agiep-cf-stack' },
+                h('textarea', { className: 'agiep-cf-in', rows: 2, placeholder: '例：给 V2 发布做回归测试，修掉登录与支付问题', 'aria-label': '本次任务',
+                  style: { minHeight: '50px', resize: 'vertical', lineHeight: '1.5' }, value: task,
+                  onChange: function (e) { setTask(e.target.value) } }))),
               sec('工作区', '成员会话建在哪个目录；默认跟随当前对话', h('div', { className: 'agiep-cf-stack' },
                 h('select', { className: 'agiep-cf-in', 'aria-label': '成员工作区', title: '选择成员会话的工作区目录', value: cwd,
                   onChange: function (e) { setCwd(e.target.value) } },
@@ -4518,6 +4525,35 @@ window.__ModuleLoader__.load({
       // 面板默认停在群聊：换团队 / 换会话时重置一次，不把上次停在的页带过来。
       react.useEffect(function () { setPaneTab('chat') }, [team ? team.id : '', sid])
 
+      // 浮窗顶部队伍快捷条：只显示一排，放不下的收进「全部团队」。按实际宽度算能放几个（隐藏项仍占布局但不可见，宽度变化后能重新放出来）
+      const embStripRef = react.useRef(null)
+      const [embMax, setEmbMax] = react.useState(999)
+      react.useEffect(function () {
+        const el = embStripRef.current
+        if (!el) return
+        const measure = function () {
+          let used = 0
+          let fit = 0
+          const kids = el.children
+          const avail = el.clientWidth
+          for (let i = 0; i < kids.length; i++) {
+            const w = kids[i].getBoundingClientRect().width + 6
+            if (used + w > avail + 1) break
+            used += w
+            fit += 1
+          }
+          setEmbMax(function (m) { return m === fit ? m : fit })
+        }
+        measure()
+        if (typeof window.ResizeObserver !== 'function') {
+          window.addEventListener('resize', measure)
+          return function () { window.removeEventListener('resize', measure) }
+        }
+        const ro = new window.ResizeObserver(measure)
+        ro.observe(el)
+        return function () { ro.disconnect() }
+      }, [view.data, team ? team.id : '', props.embedded])
+
       // 日志页：切到这页才拉，5 秒一刷；数据全部来自会话日志，不调模型
       react.useEffect(function () {
         if (!team) return undefined
@@ -5154,7 +5190,21 @@ window.__ModuleLoader__.load({
               team.reviewCount
                 ? h('button', { type: 'button', className: 'agiep-emb-chip warn', onClick: function () { setPaneTab(PANE_TABS[1][0]) } }, team.reviewCount + ' 待审议')
                 : h('span', { className: 'agiep-emb-chip' }, wtOn ? '独立环境' : '共用目录'),
-              h('button', { type: 'button', className: 'agiep-emb-chip', onClick: function () { setBrowse('__list__'); setActiveId(null) } }, '全部团队 ›'))
+              // 一排队伍快捷切换：当前队伍排最前；放不下的用 visibility 隐藏（仍在布局里，宽度够时再放出来）
+              h('div', { className: 'agiep-emb-teams', ref: embStripRef, role: 'group', 'aria-label': '快速切换团队' },
+                [team].concat(allTeams.filter(function (t) { return t.id !== team.id })).map(function (t, i) {
+                  const active = t.id === team.id
+                  return h('button', {
+                    key: t.id, type: 'button',
+                    className: 'agiep-emb-chip is-team' + (active ? ' is-on' : ''),
+                    title: (t.task ? ('本次任务：' + t.task + '\n') : '') + (active ? '当前团队' : ('切换到「' + t.name + '」')),
+                    'aria-current': active ? 'true' : undefined,
+                    tabIndex: i < embMax ? 0 : -1,
+                    style: { visibility: i < embMax ? 'visible' : 'hidden' },
+                    onClick: function () { if (active) return; setBrowse(t.id); setActiveId(null) },
+                  }, t.name)
+                })),
+              h('button', { type: 'button', className: 'agiep-emb-chip', title: '共 ' + allTeams.length + ' 个团队；一排放不下的队伍在这里查看', onClick: function () { setBrowse('__list__'); setActiveId(null) } }, '全部团队 ›'))
           : null,
         // 「负责人可换的模型」是全局设置：入口留在「全部团队」页（那张卡里），不再藏在团队设置里占一整行
         team
@@ -5807,7 +5857,9 @@ window.__ModuleLoader__.load({
         ".agiep-team-menu-v{flex:0 0 auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#9ca3af);font-variant-numeric:tabular-nums;}",
         ".agiep-team-menu-sep{height:1px;margin:4px 6px;background:color-mix(in srgb,currentColor 10%,transparent);}",
         ".agiep-emb-bar{display:flex;align-items:center;gap:6px;padding:6px 0 2px;min-width:0;}",
-        ".agiep-emb-chip{flex:0 0 auto;appearance:none;border:0;border-radius:999px;padding:2px 8px;font:inherit;font-size:10.5px;color:var(--dsw-alias-label-secondary,#6b7280);background:color-mix(in srgb,currentColor 7%,transparent);cursor:pointer;}",
+        ".agiep-emb-teams{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;overflow:hidden;flex-wrap:nowrap;}",
+        ".agiep-emb-chip{flex:0 0 auto;appearance:none;border:0;border-radius:999px;padding:2px 8px;font:inherit;font-size:10.5px;color:var(--dsw-alias-label-secondary,#6b7280);background:color-mix(in srgb,currentColor 7%,transparent);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:132px;}",
+        ".agiep-emb-chip.is-on{background:color-mix(in srgb,var(--agiep-accent,#2563eb) 16%,transparent);color:var(--dsw-alias-label-primary,#111);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--agiep-accent,#2563eb) 55%,transparent);}",
         ".agiep-emb-chip.warn{color:#b45309;background:color-mix(in srgb,#d97706 14%,transparent);font-weight:600;}",
                 // ── 无团队空状态：图标 + 标题 + 一行灰字（拿不到 sid 降成脚注）──
         // 用独立类名：设置页那个 .agiep-empty 是居中竖排的另一套，别互相污染。

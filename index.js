@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { check as dialecticCheck, verify as dialecticVerify } from './dialectic.js';
 import { inspect as jargonInspect } from './jargon.js';
-import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor } from './router.js';
+import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChatFor } from './router.js';
 import { readTeamChat, teamSay, setTeamSayMode, resumeMember, refreshModelTags, modelTagView, modelTagsView, readModelTags, setModelTags, leadGuardTeam, allowlistFile, allowlistInfo, boardAdd, boardLines, boardUpdate, boardView, collectWorktree, createTeam, deliverMerge, deleteTeam, listSessions, stopMember, stopMembers, readAllowlistFile, readTeams, registerRouterTools, sendToMember, setTeamApproval, setTeamConflict, setTeamLeadGuard, setTeamMode, setTeamWorktree, leadTeamOf, reapDoneMembers, recycleProbeSessions, tagsFor, teamLogView, tierOfBest, teamSetModel, teamView, writeAllowlistFile, writeTeams } from './router.js';
 import z from '@deepseek-ai/schemastery';
 import { lexicalScore, localEntries, localRefresh, localSearch, localUpsert, localPrune, localEdit, localDelete, readScopeMap, setScope, dropScope, resolveDataDir, expandHome } from './store.js';
@@ -1663,6 +1663,26 @@ export function apply(ctx, config = {}) {
       return;
     }
   }, 'agiep-2048: 负责人常驻协议（先建目标、先派活）');
+
+  // 团队群聊常驻规范（2026-12-29）：说人话、负责人先回用户再做再汇报、空闲队员顺手看群聊偶尔接话。
+  ctx.effect(() => {
+    try {
+      return ctx.systemPrompt.section({
+        name: 'agiep-2048:team-chat',
+        order: 875,
+        text: (sub) => {
+          try {
+            const a = sub && sub.agent;
+            const raw = (a && a.session && a.session.id) || (a && a.id) || (sub && sub.sessionId) || '';
+            return teamChatFor(String(raw).replace(/^session-/, ''));
+          } catch (e) { return ''; }
+        },
+      });
+    } catch (e) {
+      console.warn('[agiep-2048] team chat section unavailable:', String((e && e.message) || e));
+      return;
+    }
+  }, 'agiep-2048: 团队群聊规范（说人话、先回复再做事、空闲队员可接话）');
 
   // 记忆归属提示（所有会话）：归属只有公共/团队；非团队记忆进公共；只记值得的、不记隐私；多团队要 teamId。
   // 只在「记忆功能」总开关打开时注册：关掉后一个字都不往提示词里插，免得跟别的记忆插件规则打架。
