@@ -936,9 +936,9 @@ export function teamChatFor(sessionId) {
   const inTeam = (data.teams || []).some((t) => (t.members || []).some((m) => sidOf(m) === key));
   if (!inTeam) return '';
   return [
-    '【团队群聊】群聊里说话用 team_say（看历史用 team_chat）。说人话、像同事聊天：短句、直奔重点；不要报告体、标题、编号列表，不要播报每一步。',
+    '【团队群聊】群里说话用 team_say（先在可用工具里确认它在；不在就先 tool_search 载入对应分组，别直接调 tools.<名字>）。说人话、像同事聊天：短句、直奔重点；不要报告体、标题、编号列表，不要播报每一步。',
     '用户或同事在群里发话时：负责人先用 team_say 回一句接住（说清怎么安排/准备做什么），再做；全部做完后再用 team_say 简短汇报结果。成员回复也用 team_say，别只在自己的会话里回。',
-    '队员空闲时顺手看一眼群聊（team_chat）：有能接的话、补充或发现就用 team_say 回一句；没必要就不用回。别刷屏，别每句都抢着接。',
+    '看群聊只在空闲时：手头的活干完、交回结果、正等下一步安排时，才可以（可选）用 team_chat 看一次有没有新消息；正在执行任务的过程中不要查群聊，更不要每一步都去查。需要看时 team_chat 必须已在可用工具里（没有就先 tool_search），否则别调。群里有能接的话、补充或发现就用 team_say 回一句；没有就不回。别刷屏，别每句都抢着接。',
   ].join('\n');
 }
 
@@ -2517,7 +2517,7 @@ export async function teamSay(sc, input) {
   for (const m of lookers) {
     try {
       await sc.prompt(
-        { requestId: randomUUID(), sessionId: refOf(m), mode: 'queue', content: [{ type: 'text', text: '【群聊】' + fromName + '：' + text + '\n\n（你现在空闲，顺手看一眼群聊：有能接的话、补充或发现就用 team_say 回一句，像同事聊天、短一点；没有要说的就不用回，也不要做别的。）' }] },
+        { requestId: randomUUID(), sessionId: refOf(m), mode: 'queue', content: [{ type: 'text', text: '【群聊】' + fromName + '：' + text + '\n\n（你现在空闲，这条群聊消息已转给你，顺手看一眼：有能接的话、补充或发现就用 team_say 回一句，像同事聊天、短一点；没有要说的就不用回，也不要做别的。只有这种做完手头任务、空闲等活的时候才需要看群聊，干活过程中不用每步都查。）' }] },
         new AbortController().signal,
       );
       markInflight(sidOf(m));
@@ -4092,11 +4092,24 @@ export function registerRouterTools(ctx, cfg = {}) {
           stat: got.stat, committed: got.committed, branch: got.branch, repo: got.repo,
         });
 
+
+        member.updatedAt = Date.now();
+        writeTeams(data);
+        return { ok: true, teamId: team.id, memberId: member.id, role: member.role,
+          committed: got.committed, commits: got.commits, files: got.files, stat: got.stat,
+          head: got.head, branch: got.branch, repo: got.repo,
+          note: got.commits ? '可以 team_merge 合回源仓库；先自己看一眼 diffstat 再合' : '这个成员还没有改动' };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message ? e.message : e).slice(0, 400) };
+      }
+    },
+  }, { when: teamWhen(cfg) });
+
   ctx.tools.register({
     name: 'team_say',
     description:
       '往团队群里说一句话：说人话、像同事聊天，短句直奔重点（不要报告体/编号清单）。@某角色 = 只有它答；@all/@所有人 = 全体在线成员都收到；不 @ 任何人 = 只记到群聊（当公告栏）。' +
-      '用户没点名时负责人会先收到，先用 team_say 回用户一句再做事、做完再简短说结果。成员空闲时也会看到群聊，可以顺手接一句。群聊历史持久化（重启不丢），team_chat 工具或面板可看。',
+      '用户没点名时负责人会先收到，先用 team_say 回用户一句再做事、做完再简短说结果。成员只在空闲（做完手头任务）时会看到群聊，可以顺手接一句。群聊历史持久化（重启不丢），空闲时可用 team_chat 工具或面板查看；执行任务途中不用查群聊。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -4135,7 +4148,7 @@ export function registerRouterTools(ctx, cfg = {}) {
 
   ctx.tools.register({
     name: 'team_chat',
-    description: '看团队群聊的最近消息（持久化历史，含谁说的、@了谁）。只读。',
+    description: '看团队群聊的最近消息（持久化历史，含谁说的、@了谁）。只读。只在空闲时（做完手头任务、等下一步安排）查看；执行任务途中不要反复查。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -4158,17 +4171,6 @@ export function registerRouterTools(ctx, cfg = {}) {
         const limit = Math.max(1, Math.min(200, Number(args.limit) || 50));
         const messages = readTeamChat(teamId, limit);
         return { ok: true, teamId, count: messages.length, messages, chatFile: teamChatFile(teamId) };
-      } catch (e) {
-        return { ok: false, error: String(e && e.message ? e.message : e).slice(0, 400) };
-      }
-    },
-  }, { when: teamWhen(cfg) });
-        member.updatedAt = Date.now();
-        writeTeams(data);
-        return { ok: true, teamId: team.id, memberId: member.id, role: member.role,
-          committed: got.committed, commits: got.commits, files: got.files, stat: got.stat,
-          head: got.head, branch: got.branch, repo: got.repo,
-          note: got.commits ? '可以 team_merge 合回源仓库；先自己看一眼 diffstat 再合' : '这个成员还没有改动' };
       } catch (e) {
         return { ok: false, error: String(e && e.message ? e.message : e).slice(0, 400) };
       }
