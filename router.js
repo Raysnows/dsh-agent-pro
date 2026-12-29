@@ -2494,7 +2494,9 @@ export async function teamSay(sc, input) {
     }
   }
   const to = targets.map((m) => ({ id: m.id, role: m.role }));
-  const entry = { t: Date.now(), from, text, mentions: mention.all ? 'all' : mention.memberIds, mode, to, reason };
+  // 群聊里显示角色名（负责人/成员职务），不把内部成员/会话 id 甩给用户看
+  const fromName = self ? self.role : from;
+  const entry = { t: Date.now(), from: fromName, text, mentions: mention.all ? 'all' : mention.memberIds, mode, to, reason };
   appendTeamChat(team.id, entry);
   const delivered = [];
   for (const m of targets) {
@@ -2504,7 +2506,7 @@ export async function teamSay(sc, input) {
         ? '\n\n（先用 team_say 回用户一句：像同事聊天说人话，短一点，说清你怎么安排；回完再派活或动手。全部做完后再用 team_say 简短说一声结果，别把报告全文搬进群。）'
         : '';
       await sc.prompt(
-        { requestId: randomUUID(), sessionId: refOf(m), mode, content: [{ type: 'text', text: '【群聊】' + (self ? self.role : from) + '：' + text + nudge }] },
+        { requestId: randomUUID(), sessionId: refOf(m), mode, content: [{ type: 'text', text: '【群聊】' + fromName + '：' + text + nudge }] },
         new AbortController().signal,
       );
       markInflight(sidOf(m));
@@ -2515,7 +2517,7 @@ export async function teamSay(sc, input) {
   for (const m of lookers) {
     try {
       await sc.prompt(
-        { requestId: randomUUID(), sessionId: refOf(m), mode: 'queue', content: [{ type: 'text', text: '【群聊】' + (self ? self.role : from) + '：' + text + '\n\n（你现在空闲，顺手看一眼群聊：有能接的话、补充或发现就用 team_say 回一句，像同事聊天、短一点；没有要说的就不用回，也不要做别的。）' }] },
+        { requestId: randomUUID(), sessionId: refOf(m), mode: 'queue', content: [{ type: 'text', text: '【群聊】' + fromName + '：' + text + '\n\n（你现在空闲，顺手看一眼群聊：有能接的话、补充或发现就用 team_say 回一句，像同事聊天、短一点；没有要说的就不用回，也不要做别的。）' }] },
         new AbortController().signal,
       );
       markInflight(sidOf(m));
