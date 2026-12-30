@@ -2,6 +2,12 @@
 
 > 最后更新：2026-12-30。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
 
+## 0.6.2（2026-12-30）
+
+- **待审议主动催负责人验收**：成员 `team_report` 交摘要（自动把名下进行中任务转待审议并补 `submittedAt`）或 `team_board_update submit` 时，会给负责人会话投递队列通知（列出待审议数量、任务 id，要求先看详情再逐条 `approve`/`reject`，清完再派新活）；负责人自己触发或没有待审议时不通知。启动后 4 秒对存量待审议补一次提醒，按待审议任务集合 hash 记入 `team.reviewNotice` 去重（同一批不重复吵，有新提交才再提醒）。负责人常驻协议与建队 leadBrief 明确「待审议优先、本轮逐条验收、清完再派新活」，并提示团队工具不在当前工具列表时先按环境方式（如 `tool_search`）加载团队分组。
+- **渊声预设对齐 0.4.0-alpha.1 内置 `ptc`**：补 `tool-cua`（`exposedTool: cua`）插件行，`tool-plugin-market` 的 `disabled` 改为内置同款 `!!js "!ctx.get('profileContext')"`；`tests/preset-alignment.mjs` 恢复 10/10 通过，`check-preset` 声明 32 个插件全部挂载。
+- 回归：新增 `tests/team-review-notify.mjs`（11 项：自动转待审议并补 `submittedAt`、通知文本、`team_report` / `team_board_update submit` 两条工具路径、负责人不自通知、无待审议不通知、启动补提醒去重、负责人协议）；全套 35 套测试（`tests/*.mjs`，跳过 `calibrate-checks.mjs`）通过。
+
 ## 0.6.1（2026-12-30）
 
 - **经验库改为主动沉淀**（用户反馈「记忆几乎不主动记、不会自我迭代归纳」）：本机旧库仅 7 条、最后写入停在 2026-12-01。`agiep-2048:team-memory` 常驻提示新增「主动写与归纳」——不等用户说「记一下」，任务/排查收尾前自检一次，有可复用结论就立刻 `experience_learn`；列明触发点（验证过的做法/工具坑/环境或项目事实、用户偏好/需求/雷区、判断错了并找到真因、多轮排查才定位的根因与验证方式），不记临时进度/猜测/流水账/隐私；写前先用 `experience_search` 查同类，重复不新增、碎片/过时/写错的用 `experience_manage` 合并整理；同步更新工具说明与两档预设 persona，并写清 PTC 调用签名。

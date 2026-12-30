@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { check as dialecticCheck, verify as dialecticVerify } from './dialectic.js';
 import { inspect as jargonInspect } from './jargon.js';
-import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChatFor } from './router.js';
+import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChatFor, notifyStaleReviews } from './router.js';
 import { readTeamChat, teamSay, setTeamSayMode, resumeMember, refreshModelTags, modelTagView, modelTagsView, readModelTags, setModelTags, leadGuardTeam, allowlistFile, allowlistInfo, boardAdd, boardLines, boardUpdate, boardView, collectWorktree, createTeam, deliverMerge, deleteTeam, listSessions, stopMember, stopMembers, readAllowlistFile, readTeams, registerRouterTools, sendToMember, setTeamApproval, setTeamConflict, setTeamLeadGuard, setTeamMode, setTeamWorktree, leadTeamOf, reapDoneMembers, recycleProbeSessions, tagsFor, teamLogView, tierOfBest, teamSetModel, teamView, writeAllowlistFile, writeTeams } from './router.js';
 import z from '@deepseek-ai/schemastery';
 import { lexicalScore, localEntries, localRefresh, localSearch, localUpsert, localPrune, localEdit, localDelete, readScopeMap, setScope, dropScope, resolveDataDir, expandHome } from './store.js';
@@ -1394,6 +1394,16 @@ export function apply(ctx, config = {}) {
     return { id };
   }
   registerRouterTools(ctx, cfg);
+  // 启动后给负责人补一条待审议提醒（存量积压只提醒一次；新提交走 team_report / team_board_update 的即时通知）。
+  try {
+    ctx.inject(['sessionController'], (scCtx) => ctx.effect(() => {
+      const sc = scCtx.get('sessionController');
+      if (!sc || typeof sc.prompt !== 'function') return () => {};
+      const timer = setTimeout(() => { try { notifyStaleReviews(sc); } catch {} }, 4000);
+      try { timer.unref && timer.unref(); } catch {}
+      return () => { try { clearTimeout(timer); } catch {} };
+    }, 'agiep-2048: 待审议启动提醒'));
+  } catch (e) { console.warn('[agiep-2048] review reminder unavailable:', String((e && e.message) || e)); }
 
   // 成员写 scratch 不再每次弹权限：会话建出来时就把 scratch 根注册成它的可写区，
   // 之后 write/edit 直接写不再走 approval。Windows 子进程（pwsh/bash）不认这个授权——

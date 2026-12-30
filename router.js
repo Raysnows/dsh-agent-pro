@@ -918,10 +918,10 @@ export function leadProtocolFor(sessionId) {
   return [
     '【团队负责人制度 · ' + team.name + '】你是负责人，不是单干的执行者。用户把目标交给你，你要交的是「分工 + 验收」。以下每一步都执行，不要等用户催：',
     '成员与当前负载：\n' + roster,
-    '看板：待办 ' + count('pending') + ' · 进行中 ' + count('doing') + ' · 待审议 ' + count('review') + ' · 未完成 ' + open.length + '。',
+    '看板：待办 ' + count('pending') + ' · 进行中 ' + count('doing') + ' · 待审议 ' + count('review') + ' · 未完成 ' + open.length + '。' + (count('review') ? '【优先】有 ' + count('review') + ' 条待审议，先用 team_board_update approve/reject 逐条验收清掉。' : ''),
     goalLine,
     '2. 看完目标就拆解并派活：按成员职责把可并行的活分出去，立刻 team_assign（能复用看板已有任务就带 taskId，否则新建）；首轮至少派出一条。不要只回一段计划、不要先自己动手、不要把活留给自己。',
-    '3. 每一轮都先 team_list / team_board_list 看谁空闲、谁交了活：有空闲成员就补派；成员交回后 team_board_update approve/reject 验收，再派下一步。用户问进度或结论，先查完再答，不许凭印象。',
+    '3. 每一轮都先 team_list / team_board_list 看谁空闲、谁交了活：有空闲成员就补派；**看到「待审议」必须本轮逐条用 team_board_update approve/reject 验收（写清批注），清完待审议再派新活，不要攒着等用户提醒**。用户问进度或结论，先查完再答，不许凭印象。团队工具若不在当前工具列表里，先按环境的工具检索方式（如 tool_search）加载团队分组再调。',
     '4. 催办、纠偏、补要求用 team_send；团内禁用 subagent，别绕开团队。',
     '4.5 群聊里用户发话时：先用 team_say 回用户一句（说人话、说清怎么安排，别只在自己的会话里回），再派活/动手；全部做完后再用 team_say 简短说结果。群聊不是写报告，短、自然、别播报流水账。',
     '5. 只有没人可派（成员全在忙/暂停，或用户明确要你亲自做）才自己动手；动手前一句话向用户说明原因。开了负责人隔离开时，动手类工具会被直接拒绝。',
@@ -1956,13 +1956,13 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
         ? '0. 先 get_goal 看当前目标：没有目标（或上一条已 complete）就立刻 create_goal，把用户这次要的最终结果写成 objective；已有 active 就 update_goal(edit) 对齐。用户没明说「建目标」也要建。'
         : '0. 先 get_goal 看当前目标；没有 active 目标就如实告诉用户需要他创建/恢复（建队时开的独立负责人会话没有直接人类回合，宿主不允许它 create_goal）。'),
       '1. 看完目标立刻拆解并 team_assign 派活：按成员职责把能并行的活分出去，首轮至少派出一条（先 team_board_list 看已有任务，同一条就带 taskId 派，避免重复）；不要只回计划、不要先自己动手。',
-      '2. 每轮先 team_list / team_board_list 看谁空闲、谁交活：空闲就补派；成员交回后 team_board_update approve / reject 验收，再派下一步。',
+      '2. 每轮先 team_list / team_board_list 看谁空闲、谁交活：空闲就补派；成员交回后先用 team_board_update approve / reject 逐条验收（写清批注），清完待审议再派下一步，不要攒着等用户提醒。',
       '',
       '你的职责是拆解与分派，不是替他们干活：',
       '3. 用 team_assign(teamId="' + team.id + '", memberId, task) 把每一步派给合适的成员；',
       '4. 用 team_send 给成员补一句（纠偏、追问、追加交付要求）；',
       '5. 觉得某个活需要更强的模型，用 team_set_model(teamId, memberId, provider, model) 给它换模型；',
-      '6. 成员做完会调 team_report 交摘要，用 team_list 读 reports 字段验收，别让它们把全文贴回来。',
+      '6. 成员做完会调 team_report 交摘要，系统会把待审议任务通知你；用 team_list 读 reports、用 team_board_list 看任务板，逐条 team_board_update approve/reject 验收，别让它们把全文贴回来。',
       (function () {
         const allow = allowlistInfo(cfg);
         if (allow.empty) return '   模型不限，你自己判断哪个活该用哪个（S 旗舰 / A 主力 / B 够用 / C 便宜小模型）。';
@@ -2168,17 +2168,66 @@ function teamReport(input, sessionId) {
   // 交汇报 = 这活干完了：把该成员名下还在 doing 的活自动转「待审议」。
   // 以前汇报只存不进板，于是成员明明交了、板上还挂着「进行中」，负责人永远不知道去验收。
   const submitted = [];
+  const submitNow = Date.now();
   for (const t of boardOf(hitTeam)) {
     if (t.owner !== hitMember.id || t.status !== 'doing') continue;
     t.status = 'review';
     t.rev = (t.rev || 1) + 1;
-    t.updatedAt = Date.now();
+    t.submittedAt = submitNow;
+    t.updatedAt = submitNow;
     t.reviewNote = t.reviewNote || '';
     submitted.push(t.id);
   }
   hitMember.updatedAt = Date.now();
   writeTeams(data);
   return { ok: true, teamId: hitTeam.id, memberId: hitMember.id, role: hitMember.role, reports: hitMember.reports.length, submitted };
+}
+
+/** 成员交回任务后主动叫醒负责人：把待审议清单推给负责人会话，避免负责人空闲时一直不知道要验收。 */
+export async function notifyLeadForReview(sc, teamId, opts = {}) {
+  try {
+    if (!sc || typeof sc.prompt !== 'function') return { notified: false, reason: 'no sessionController.prompt' };
+    const data = readTeams();
+    const team = (data.teams || []).find(function (t) { return t.id === String(teamId || '').trim(); });
+    if (!team) return { notified: false, reason: 'team not found' };
+    const lead = (team.members || []).find(function (m) { return m && m.isLead === true; });
+    if (!lead || !sidOf(lead)) return { notified: false, reason: 'no lead session' };
+    const actor = String((opts && opts.actorSid) || '').replace(/^session-/, '');
+    if (actor && actor === sidOf(lead)) return { notified: false, reason: 'lead is actor' };
+    const review = boardOf(team).filter(function (t) { return t.status === 'review'; });
+    if (!review.length) return { notified: false, reason: 'no review tasks' };
+    const me = actor ? (team.members || []).find(function (m) { return sidOf(m) === actor; }) : null;
+    const role = (me && me.role) || '成员';
+    const reviewHash = review.map(function (t) { return t.id + ':' + (t.rev || 1); }).sort().join(',');
+    if (opts && opts.onlyIfChanged === true && team.reviewNotice && team.reviewNotice.hash === reviewHash) return { notified: false, reason: 'unchanged' };
+    const fresh = Array.isArray(opts && opts.taskIds) ? opts.taskIds.map(String).filter(Boolean) : [];
+    const ids = review.slice(0, 8).map(function (t) { return t.id + (t.subject ? '（' + String(t.subject).replace(/\s+/g, ' ').slice(0, 30) + '）' : ''); }).join('、') + (review.length > 8 ? ' 等' : '');
+    const text = '【待审议】' + role + ' 交回任务，团队「' + team.name + '」现在有 ' + review.length + ' 条待审议' +
+      (fresh.length ? '（本次：' + fresh.slice(0, 8).join('、') + (fresh.length > 8 ? ' 等' : '') + '）' : '') +
+      '。待审议：' + ids + '。' +
+      '请本轮先用 team_board_list / team_board_get 看详情，再逐条 team_board_update approve 或 reject（写清批注）；清完待审议再派新活，不要攒着。';
+    const res = await sc.prompt({ requestId: randomUUID(), sessionId: refOf(lead), mode: 'queue', content: [{ type: 'text', text }] }, new AbortController().signal);
+    // 记下已通知的待审议集合：下次启动时同一批不重复吵负责人；有新提交（rev/id 变化）才再提。
+    try {
+      const freshData = readTeams();
+      const freshTeam = (freshData.teams || []).find(function (t) { return t.id === team.id; });
+      if (freshTeam) { freshTeam.reviewNotice = { hash: reviewHash, at: Date.now() }; writeTeams(freshData); }
+    } catch (e) { /* 只影响去重，不影响已发通知 */ }
+    return { notified: true, leadSessionId: sidOf(lead), pending: review.length, text, result: res || null };
+  } catch (e) { return { notified: false, reason: String((e && e.message) || e).slice(0, 200) }; }
+}
+
+/** 启动后补提醒：存量待审议只提醒一次（按集合 hash 去重），之后有人新交回再提。 */
+export async function notifyStaleReviews(sc) {
+  const data = readTeams();
+  const notified = [];
+  for (const team of data.teams || []) {
+    const review = boardOf(team).filter(function (t) { return t.status === 'review'; });
+    if (!review.length) continue;
+    const r = await notifyLeadForReview(sc, team.id, { onlyIfChanged: true });
+    if (r && r.notified) notified.push({ teamId: team.id, pending: r.pending });
+  }
+  return { notified };
 }
 
 const CTX_REPORT_CHARS = 220;
@@ -3869,7 +3918,7 @@ export function registerRouterTools(ctx, cfg = {}) {
     name: 'team_report',
     description:
       '团队成员专用：把这一步的结论写成摘要交回团队（负责人用 team_list 就能看到）。' +
-      '只写结论与证据，不要贴全文；每次收尾都该调一次。',
+      '只写结论与证据，不要贴全文；每次收尾都该调一次。成员名下进行中的任务会自动转「待审议」并通知负责人来验收。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -3882,7 +3931,11 @@ export function registerRouterTools(ctx, cfg = {}) {
     async execute(args, exec) {
       try {
         const sid = exec && exec.agent && exec.agent.session ? String(exec.agent.session.id) : '';
-        return teamReport(args || {}, sid);
+        const r = teamReport(args || {}, sid);
+        if (r && r.ok && Array.isArray(r.submitted) && r.submitted.length) {
+          try { await notifyLeadForReview(controller(), r.teamId, { actorSid: sid, taskIds: r.submitted }); } catch (e) { /* 通知失败不影响汇报落盘 */ }
+        }
+        return r;
       } catch (e) {
         return { ok: false, error: String(e && e.message ? e.message : e).slice(0, 400) };
       }
@@ -4438,6 +4491,9 @@ export function registerRouterTools(ctx, cfg = {}) {
       try {
         const sid = exec && exec.agent && exec.agent.session ? String(exec.agent.session.id) : '';
         const r = boardUpdate(args || {}, sid);
+        if (r && r.ok && String((args && args.action) || '') === 'submit' && r.task && r.task.status === 'review') {
+          try { await notifyLeadForReview(controller(), r.teamId, { actorSid: sid, taskIds: [String((args && args.taskId) || '')].filter(Boolean) }); } catch (e) { /* 通知失败不影响状态写入 */ }
+        }
         // 交活/审议完就收工：成员名下没有未完成的活 → 停下它的会话。
         // 原来只有面板那条路会调 reapDoneMembers，模型走 tools 时漏了。
         let reaped = [];
