@@ -1574,6 +1574,23 @@ async function teamView(teamId, opts) {
     id: t.id,
     name: t.name,
     createdAt: t.createdAt,
+    updatedAt: t.updatedAt || null,
+    task: t.task || null,
+    // 排序列用：这个团队最近一次「在做事」的时间（团队/任务/成员/成员会话/群聊取最大）
+    lastActiveAt: (function () {
+      let at = Number(t.updatedAt) || Number(t.createdAt) || 0;
+      for (const k of (Array.isArray(t.tasks) ? t.tasks : [])) {
+        at = Math.max(at, Number(k.updatedAt) || 0, Number(k.createdAt) || 0, Number(k.submittedAt) || 0);
+      }
+      for (const m of (t.members || [])) {
+        at = Math.max(at, Number(m.updatedAt) || 0, Number(m.createdAt) || 0);
+        for (const r of (Array.isArray(m.reports) ? m.reports : [])) at = Math.max(at, Number(r.at) || 0);
+        const s = summaries.get(sidOf(m));
+        if (s && s.lastAt) at = Math.max(at, Number(s.lastAt) || 0);
+      }
+      try { at = Math.max(at, fs.statSync(teamChatFile(t.id)).mtimeMs || 0); } catch {}
+      return at || null;
+    })(),
     // symbol 留空 = 不显示方块；color 恒有（整行淡色底要用），老存档按序号取色板
     tag: {
       symbol: String((t.tag && t.tag.symbol) || '').trim(),

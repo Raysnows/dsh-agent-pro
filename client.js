@@ -4206,6 +4206,11 @@ window.__ModuleLoader__.load({
       const [view, setView] = react.useState({ loading: true, data: null, error: null })
       const [activeId, setActiveId] = react.useState(null)
       const [browse, setBrowse] = react.useState(null)   // 只看不绑：非团队对话也能翻看任意团队
+      const savedTeamRef = react.useRef(null)
+      if (savedTeamRef.current === null) {
+        try { savedTeamRef.current = window.localStorage.getItem('agiep-last-team') || '' } catch (e) { savedTeamRef.current = '' }
+      }
+      const [restoredTeam, setRestoredTeam] = react.useState(false)
       // 点了"暂停"之后，日志里可能还没写 turn/end，先本地把它从"在跑"里摘掉，60 秒后失效
       const [stoppedAt, setStoppedAt] = react.useState({})
       const [showModels, setShowModels] = react.useState(false)   // 建组后也能改「负责人可换的模型」名单
@@ -4463,17 +4468,35 @@ window.__ModuleLoader__.load({
           window.dispatchEvent(new CustomEvent('agiep-sid-known', { detail: { sid: sid } }))
         } catch (e) { /* 老宿主 */ }
       }, [sid])
-      const allTeams = (view.data && view.data.teams) || []
+      const allTeams = ((view.data && view.data.teams) || []).slice().sort(function (a, b) {
+        const atOf = function (t) { return Number(t && (t.lastActiveAt || t.updatedAt)) || Number(t && t.createdAt) || 0 }
+        return atOf(b) - atOf(a) || (Number(b && b.createdAt) || 0) - (Number(a && a.createdAt) || 0)
+      })
       // 「这个对话属于哪个团队」= 它自己是其中某个成员的会话（不再用"绑定"这套）
       const mine = sid ? allTeams.filter(function (t) { return (t.members || []).some(function (m) { return m.sessionId === sid }) }) : []
       const bound = mine[0] || null
       const teams = allTeams
       const showList = browse === '__list__'
-      // 没绑团队的对话也直接给一个"预览对象"（最近建的那个队），不用先点一下才看得见内容
-      const defaultPreview = !bound && teams.length ? teams[teams.length - 1] : null
+      // 没绑团队的对话也直接给一个"预览对象"（最近活跃的那个队），不用先点一下才看得见内容
+      const defaultPreview = !bound && teams.length ? teams[0] : null
       const previewTeam = showList ? null
         : (browse ? teams.filter(function (t) { return t.id === browse })[0] || null : defaultPreview)
-      const team = showList ? null : (previewTeam || bound || teams.filter(function (t) { return t.id === activeId })[0] || (sid ? null : teams[teams.length - 1]) || null)
+      const team = showList ? null : (previewTeam || bound || teams.filter(function (t) { return t.id === activeId })[0] || (sid ? null : teams[0]) || null)
+      // 记住上次打开的团队：数据到位后如果本机记着且该队还在，就恢复查看它；否则清理死记录
+      react.useEffect(function () {
+        if (restoredTeam || view.loading || !view.data) return
+        const saved = savedTeamRef.current || ''
+        if (saved && allTeams.some(function (t) { return t.id === saved })) { setBrowse(saved); setActiveId(null) }
+        else if (saved) { try { window.localStorage.removeItem('agiep-last-team') } catch (e) {} }
+        setRestoredTeam(true)
+      }, [restoredTeam, view.loading, view.data])
+      // 当前显示的团队记下来；在「全部团队」页或建队表单时不清空上次打开的团队
+      react.useEffect(function () {
+        if (!restoredTeam || view.loading || !view.data) return
+        if (showList || activeId === '__new__') return
+        if (!team || !team.id) return
+        try { window.localStorage.setItem('agiep-last-team', team.id) } catch (e) {}
+      }, [restoredTeam, view.loading, view.data, showList, activeId, team ? team.id : ''])
       // 把「正在看哪个队 / 是否在全部团队页」告诉浮窗头部；头部不能再凭 teams[0] 猜。
       react.useEffect(function () {
         if (typeof props.onTeamView !== 'function') return
@@ -5189,10 +5212,10 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'agiep-emb-bar' },
               team.reviewCount
                 ? h('button', { type: 'button', className: 'agiep-emb-chip warn', onClick: function () { setPaneTab(PANE_TABS[1][0]) } }, team.reviewCount + ' 待审议')
-                : h('span', { className: 'agiep-emb-chip' }, wtOn ? '独立环境' : '共用目录'),
-              // 一排队伍快捷切换：当前队伍排最前；放不下的用 visibility 隐藏（仍在布局里，宽度够时再放出来）
+                : h('span', { className: 'agiep-emb-chip', title: wtOn ? '一任务一环境：每个任务用独立 worktree' : '成员共用同一个工作目录（未开启一任务一环境）' }, wtOn ? '一任务一环境' : '共用工作目录'),
+              // 一排队伍快捷切换：按最近活跃时间排（当前队高亮但不强行排第一）；放不下的用 visibility 隐藏（仍在布局里，宽度够时再放出来）
               h('div', { className: 'agiep-emb-teams', ref: embStripRef, role: 'group', 'aria-label': '快速切换团队' },
-                [team].concat(allTeams.filter(function (t) { return t.id !== team.id })).map(function (t, i) {
+                allTeams.map(function (t, i) {
                   const active = t.id === team.id
                   return h('button', {
                     key: t.id, type: 'button',
