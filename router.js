@@ -943,6 +943,19 @@ export function teamChatFor(sessionId) {
 }
 
 /**
+ * 经验库「主动写 + 归纳整理」规则（2026-12-30）：以前只讲归属和隐私，没有规定什么时候必须写；
+ * 叠加经验工具被按需加载藏掉，实测本机经验库一个月零新增。这里补齐触发点、收尾自检和合并整理。
+ */
+function memoryLoopLines() {
+  return [
+    '【经验库 · 主动写与归纳】不要等用户说「记一下」：每次任务/排查收尾前自检一次——这轮有没有下次能省时间或避开坑的结论？有就立刻用 experience_learn 写一条；没有就不写，别凑数。',
+    '该写的触发点：验证过的可复用做法、工具坑、环境/项目事实；用户明确的偏好、需求或雷区；自己判断错了并找到真因；多轮排查才定位的根因与验证方式。临时进度、未验证猜测、流水账和隐私不记。',
+    '写前先抽象：一条一个结论，写成「触发条件 + 结论/做法 + 依据或验证方式」，去掉「这次/刚才」这类流水账主语，让人下次只看这一句就能照做。',
+    '边写边整理、持续迭代：写前先用 experience_search 看有没有同类——重复就不新增（或更新确认），碎片、过时、写错的用 experience_manage edit/delete 合并成更通用的结论；每次复盘顺手清理库里同类多条。任务开始涉及项目判断/方法/数字时，也先查经验库。',
+    '调用签名（PTC 里直接在 run_code 里 await tools.<名字>(...)）：experience_learn({text:"触发条件 + 结论/做法 + 依据", tags:"分类"})、experience_search({query:"关键词"})、experience_manage({action:"list"})；工具表没列全就先 tool_search({names:["experience_learn"]}) 看 schema。',
+  ];
+}
+/**
  * 团队记忆归属协议（所有团队成员常驻系统提示）：让模型知道工作在团队里时，经验默认写团队而不是公共库。
  * 2026-12-18 用户报「团队记忆没有做区分，都是放公共记忆的」——默认改在 experience_learn 的 scopeFromArg，
  * 这里补一条常驻说明，避免模型沿用旧习惯显式传 scope:'global'。
@@ -971,6 +984,7 @@ export function teamMemoryFor(sessionId) {
   lines.push('整理记忆用 experience_manage（action: list / edit / delete）：公共条目和本队（含新队继承来的旧队）条目都能删能改——模型对话写进公共的旧记忆，过时、重复、无用或错放公共的，直接删掉，或改归属挪回团队；把值得跨队复用的团队经验改成 scope:"global" 共享出去。只动当前会话看得见的条目（别的队的私有记忆动不了），先看清楚再动手，别批量乱删。');
   lines.push('新团队会自动继承发起会话所在旧团队的团队记忆（继承来的只读进来，新写的仍归本队）；换团队不丢老队经验。');
   lines.push('experience_search / experience_recall 会自动读「公共 + 你的团队（多个队都算）」记忆。');
+  lines.push(...memoryLoopLines());
   return lines.join('\n');
 }
 
@@ -986,6 +1000,7 @@ export function memoryScopeFor(sessionId) {
     '公共记忆（scope:"global"）只收值得跨项目/跨团队复用的内容，项目内细节不要放公共；面板条目的「改 → 归属」可以在公共/团队之间调整。',
     '整理记忆用 experience_manage（action: list / edit / delete）：当前会话看得见的条目都能删能改（含公共旧条目）——模型对话写出的旧记忆过时、重复、无用的直接删，值得跨队复用的写公共。只动当前会话看得见的条目，先看清楚再动手，别批量乱删。',
     'experience_search / experience_recall 会自动读「公共 + 你所在团队」的记忆；普通对话默认读公共。',
+    ...memoryLoopLines(),
   ].join('\n');
 }
 /** 守卫用：这个会话是不是「开着隔离」的团队负责人；是就返回那个团队，否则 null。 */

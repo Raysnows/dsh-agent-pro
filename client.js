@@ -616,7 +616,7 @@ window.__ModuleLoader__.load({
       const [showHelp, setShowHelp] = react.useState(false)
       // 工具按需加载（独立扩展 dsh-ondemand-tools）：主插件只通过 /act 代理联动扩展状态；未安装时本页提供手动下载安装入口
       const TG_SPEC_LS = 'agiep-ondemand-tools-spec'
-        const DEFAULT_TG_SPEC = 'https://github.com/Raysnows/dsh-ondemand-tools/releases/download/v1.0.0/dsh-ondemand-tools-1.0.0.tgz'
+        const DEFAULT_TG_SPEC = 'https://github.com/Raysnows/dsh-ondemand-tools/releases/download/v1.3.0/dsh-ondemand-tools-1.3.0.tgz'
         const [tgSpec, setTgSpecState] = react.useState(function () { try { var saved = window.localStorage.getItem(TG_SPEC_LS); return (!saved || saved === 'dsh-ondemand-tools') ? DEFAULT_TG_SPEC : saved } catch (e) { return DEFAULT_TG_SPEC } })
       const [tgInstalling, setTgInstalling] = react.useState(false)
       const [tgInstallMsg, setTgInstallMsg] = react.useState('')
