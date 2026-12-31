@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { check as dialecticCheck, verify as dialecticVerify } from './dialectic.js';
 import { inspect as jargonInspect } from './jargon.js';
-import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChatFor, notifyStaleReviews } from './router.js';
+import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChatFor, teamCreateFor, notifyStaleReviews } from './router.js';
 import { readTeamChat, teamSay, setTeamSayMode, resumeMember, refreshModelTags, modelTagView, modelTagsView, readModelTags, setModelTags, leadGuardTeam, allowlistFile, allowlistInfo, boardAdd, boardLines, boardUpdate, boardView, collectWorktree, createTeam, deliverMerge, deleteTeam, listSessions, stopMember, stopMembers, readAllowlistFile, readTeams, registerRouterTools, sendToMember, setTeamApproval, setTeamConflict, setTeamLeadGuard, setTeamMode, setTeamWorktree, leadTeamOf, reapDoneMembers, recycleProbeSessions, tagsFor, teamLogView, tierOfBest, teamSetModel, teamView, writeAllowlistFile, writeTeams } from './router.js';
 import z from '@deepseek-ai/schemastery';
 import { lexicalScore, localEntries, localRefresh, localSearch, localUpsert, localPrune, localEdit, localDelete, readScopeMap, setScope, dropScope, resolveDataDir, expandHome } from './store.js';
@@ -1726,6 +1726,26 @@ export function apply(ctx, config = {}) {
       return;
     }
   }, 'agiep-2048: 团队群聊规范（说人话、先回复再做事、空闲队员可接话）');
+
+  // 建团队提示（所有会话；已进团队/配置 teamTools=never 时返回空串）：普通对话也要知道用户要求建队可以直接调 team_create。
+  ctx.effect(() => {
+    try {
+      return ctx.systemPrompt.section({
+        name: 'agiep-2048:team-create',
+        order: 878,
+        text: (sub) => {
+          try {
+            const a = sub && sub.agent;
+            const raw = (a && a.session && a.session.id) || (a && a.id) || (sub && sub.sessionId) || '';
+            return teamCreateFor(String(raw).replace(/^session-/, ''), cfg);
+          } catch (e) { return ''; }
+        },
+      });
+    } catch (e) {
+      console.warn('[agiep-2048] team create section unavailable:', String((e && e.message) || e));
+      return;
+    }
+  }, 'agiep-2048: 建团队提示（用户要求建队直接调 team_create，不走宿主审批）');
 
   // 记忆归属提示（所有会话）：归属分公共/项目/团队；普通会话默认当前项目，单团队默认团队；公共要显式且只收通用；只记值得的、不记隐私。
   // 只在「记忆功能」总开关打开时注册：关掉后一个字都不往提示词里插，免得跟别的记忆插件规则打架。

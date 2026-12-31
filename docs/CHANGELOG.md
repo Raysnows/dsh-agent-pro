@@ -2,6 +2,12 @@
 
 > 最后更新：2026-12-31。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
 
+## 0.6.5（2026-12-31）
+
+- **修复用户主动要求建队也建不成**：`team_create` 在普通对话里原先只在开了团队模式/已在团队时可见（`teamWhen` 的 auto 条件），且执行时还会调用宿主 `approval.request` 做二次确认——审批关闭（`policy: never`）或无审批回答者时宿主直接 `rejected`（或提示没有 approval 服务），于是用户明确要求建队也被拦住。现 `team_create` 在 `teamTools ≠ never` 的全部会话可见，并移除对宿主 approval 的二次申请；是否建队由对话把关：用户明确要求时直接调用，模型自己提议时先在对话说明短队名 + 成员职务分工、等用户同意再调。队员不能建队的硬规则保留。
+- 新增普通会话常驻提示段 `agiep-2048:team-create`（已进团队或 `teamTools=never` 返回空串），以及 `team_create` 描述、负责人建队提示同步改写；`leadProtocolFor`/建队提示不再要求先走宿主审批。
+- 新增 `tests/team-create-standalone.mjs` 13 项：非团队会话 auto 模式可见、`teamTools=never` 尊重配置不可见、有/无 approval 服务均能直接建队且不调用 `approval.request`、落盘与负责人登记、队员建队仍被拒、工具描述与提示词口径、`index.js` 提示段接入。
+
 ## 0.6.4（2026-12-31）
 
 - **记忆新增项目层（学 sage-mem / dsh-mnemon 的分层）**：此前只有公共/团队两类，非团队会话修改某个插件的局部细节也默认写公共（实测云端 156 条里 152 条全是公共）。现在 `scope.js` 新增 `project:<hash>`（按 `session.header.cwd` 归一化计算，不存路径本身）；`experience_learn` 不传 scope 时单团队仍写本团队、其余默认写当前项目（只在同项目会话互通）；公共必须显式 `scope:"global"` 才写，只收跨项目通用的方法/工具坑/用户偏好。常驻提示同步补「先定归属再写」「改某个插件/项目里的入口、版本、路径、布局等局部细节写项目或团队，绝不写公共」「改一个插件不等于要记一条」，要求把结论抽象成可迁移的「触发条件 + 做法 + 依据」。

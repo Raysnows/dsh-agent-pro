@@ -2,7 +2,7 @@
 
 DSH 多 Agent 协作与记忆增强插件（设置页显示名「智能体Pro」）。
 
-> 最后更新：2026-12-30
+> 最后更新：2026-12-31
 
 DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协作与经验记忆：编队面板、任务板、群聊、负责人派活与审议、团队作战手册（Harness² 自进化）、公共/团队记忆、两个 Agent 预设（浅语 / 渊声）、模型标签与备注。
 
@@ -12,11 +12,11 @@ DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协�
 
 ## 三步上手
 
-1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.6.4](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.6.4) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
+1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.6.5](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.6.5) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
 
 2. 重启桌面端。新会话那一行右侧有「团队」入口（下拉列出团队 +「+ 新建团队」）；打开任一对话后，会话顶部出现「团队」tab；右上角悬浮球常驻（默认打开**记忆页**，点头部「记忆 / 团队」分段切到团队页）。团队是对话组成员时「团队」tab 自动显示该队；没有团队的对话可直接在面板里「+ 新建团队」。
 
-3. 在对话里让负责人建队/派活（工具 `team_create`、`team_assign`），或在面板里点「+ 新建团队」。负责人会按常驻协议先 `get_goal` 再派活；成员在独立会话里干活，右侧看群聊、任务板、日志、记忆。 新建团队时可在「本次任务」里写整个团队这次要完成什么；浮窗团队面板顶部有一排队伍芯片，按最近活跃的团队排序，会记住上次打开的团队；点一下即可切换。群聊里负责人会先回你一句再安排，做完再汇报；空闲队员也会顺手看群聊、偶尔接话。
+3. 在对话里让负责人建队/派活（工具 `team_create`、`team_assign`），或在面板里点「+ 新建团队」；普通对话里用户明确要求建队时可直接用 `team_create`，不必依赖宿主审批。负责人会按常驻协议先 `get_goal` 再派活；成员在独立会话里干活，右侧看群聊、任务板、日志、记忆。 新建团队时可在「本次任务」里写整个团队这次要完成什么；浮窗团队面板顶部有一排队伍芯片，按最近活跃的团队排序，会记住上次打开的团队；点一下即可切换。群聊里负责人会先回你一句再安排，做完再汇报；空闲队员也会顺手看群聊、偶尔接话。
 
 本仓库源码即插件本体（纯 ESM JavaScript，无编译步骤）。开发者直接 clone 后用 `pnpm install --prod` 安装运行时依赖，再以 `file:` 或 git 地址加入 profile。
 

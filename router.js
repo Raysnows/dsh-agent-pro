@@ -942,6 +942,21 @@ export function teamChatFor(sessionId) {
   ].join('\n');
 }
 
+/** 普通（尚未进团队）会话的建团队提示：用户明确要求建队时直接调用 team_create，不要再走宿主 approval（policy=never 时会自动拒绝）。 */
+export function teamCreateFor(sessionId, cfg = {}) {
+  if (String((cfg && cfg.teamTools) || 'auto') === 'never') return '';
+  const key = String(sessionId || '').replace(/^session-/, '');
+  if (!key) return '';
+  try {
+    const data = readTeamsCached();
+    const inTeam = (data.teams || []).some((t) =>
+      (t.origin && String(t.origin.sessionId || '').replace(/^session-/, '') === key) ||
+      (t.members || []).some((m) => sidOf(m) === key));
+    if (inTeam) return '';
+  } catch {}
+  return '【建团队】用户明确要求建团队（或需要多人并行分工）时可以用 team_create（工具按需加载时先 tool_search 找它）。用户已明确要求就直接调用 team_create，按用户说的团队名与成员职务分工建；你自己提议建队时先在对话里说明短队名 + 成员职务分工，等用户同意后再调用。不要走宿主的单独审批（审批关闭的环境会被自动拒绝，导致建不了队）。建完把团队名与 teamId 告诉用户。';
+}
+
 /**
  * 经验库「主动写 + 归纳整理」规则（2026-12-30）：以前只讲归属和隐私，没有规定什么时候必须写；
  * 叠加经验工具被按需加载藏掉，实测本机经验库一个月零新增。这里补齐触发点、收尾自检和合并整理。
@@ -1991,7 +2006,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
       })(),
       '先给每个成员派第一个任务（别派一模一样的活），然后逐个盯进度。',
       '派活权限：只有你这个负责人（或当初发起建组的那个会话）能调 team_assign，其它会话调用会被拒。',
-      '要另开新队：先向用户申请（短队名 + 成员职务 + 各自任务），同意后再调 team_create；队名和 role 都按职务写，不用模型名或长描述。',
+      '要另开新队：用户明确要求建队就直接调 team_create；你先提议时在对话里说明短队名 + 成员职务 + 各自任务，等用户同意后再调；队名和 role 都按职务写，不用模型名或长描述。',
     ].join('\n');
     // 用当前对话当负责人：不新开会话，直接把发起建组的那个人登记成负责人，并把派活说明投递给它
     if (selfLead) {
@@ -3775,7 +3790,7 @@ export function registerRouterTools(ctx, cfg = {}) {
       '组建一个团队：每个成员开一个独立会话（各自上下文、各自日志、各自预设）并立刻派活；可用 task 说明这次团队要完成的总任务。' +
       '成员是真实 Session，不是子代理。建完用 team_list 看进度，用 team_send 追加指令。' +
       '新团队默认自动继承发起会话当前所在团队的团队记忆（换队不丢老队经验；不想要可传 memoryFrom:[]）。' +
-      '要另开新队时先向用户申请（短队名 + 各成员职务分工），用户点头再建；队名按活命名、不要写模型名或「xx组」。',
+      '用户明确要求建队时直接调用；你自己判断需要新开队时，先在对话里说明短队名 + 各成员职务分工，等用户同意后再调。不要再走宿主 approval 单独申请。队名按活命名、不要写模型名或「xx组」。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -3828,28 +3843,11 @@ export function registerRouterTools(ctx, cfg = {}) {
         const sid = exec && exec.agent && exec.agent.session ? String(exec.agent.session.id) : '';
         // ── 建队授权（两条硬规则）────────────────────────────────
         // 1) 队员不许建队：一个队里只该有负责人这一条分派链。
-        // 2) 独立会话建队要先问用户：建队会新开 N 个会话，不是每个任务都值得。
+        // 2) 独立会话建队不再调用宿主 approval.request：审批关闭（policy=never）或没有 answerer 时它直接返回 rejected，
+        //    用户已在对话里明确要求也建不成。改由对话把关：用户明确要求直接建，模型自己提议先问用户同意。
         const me = sid ? roleOf(readTeams(), sid) : null;
         if (me && me.isLead !== true) {
           return { ok: false, error: '队员不能建队。把需要并行的事报给负责人，由负责人用 team_assign 派活。' };
-        }
-        if (!me) {
-          const approval = (typeof ctx.get === 'function' ? ctx.get('approval') : null);
-          if (!approval || typeof approval.request !== 'function') {
-            return { ok: false, error: '宿主没有 approval 服务，无法向用户申请建队（这台机器上建队必须在面板里手动点）' };
-          }
-          const n = Array.isArray(args && args.members) ? args.members.length : 1;
-          const outcome = await approval.request({
-            agent: exec.agent,
-            toolName: 'team_create',
-            callId: exec.callId,
-            reason: '创建团队「' + String((args && args.name) || '') + '」要新开 ' + n + ' 个独立会话。只有确实需要并行分工时才建，单线能做完的活不要建队。',
-            displayReason: '建团队会新开 ' + n + ' 个会话，确认吗？',
-            signal: exec.signal,
-          });
-          if (outcome !== 'allowed-once') {
-            return { ok: false, error: '用户没有批准建队（' + String(outcome) + '）。单线能做完就别建队；真需要并行再向用户说明理由后重试。' };
-          }
         }
         // 调用者默认就是负责人（面板里要看得见这号人，权限申请也归它审）；
         // 显式要另开负责人会话时（lead:true）才不占用调用者
@@ -3859,7 +3857,7 @@ export function registerRouterTools(ctx, cfg = {}) {
         return { ok: false, error: String(e && e.message ? e.message : e).slice(0, 400) };
       }
     },
-  }, { when: teamWhen(cfg) });
+  }, { when: () => String((cfg && cfg.teamTools) || 'auto') !== 'never' });
 
   ctx.tools.register({
     name: 'team_list',
