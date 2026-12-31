@@ -949,9 +949,11 @@ export function teamChatFor(sessionId) {
 function memoryLoopLines() {
   return [
     '【经验库 · 主动写与归纳】不要等用户说「记一下」：每次任务/排查收尾前自检一次——这轮有没有下次能省时间或避开坑的结论？有就立刻用 experience_learn 写一条；没有就不写，别凑数。',
-    '该写的触发点：验证过的可复用做法、工具坑、环境/项目事实；用户明确的偏好、需求或雷区；自己判断错了并找到真因；多轮排查才定位的根因与验证方式。临时进度、未验证猜测、流水账和隐私不记。',
-    '写前先抽象：一条一个结论，写成「触发条件 + 结论/做法 + 依据或验证方式」，去掉「这次/刚才」这类流水账主语，让人下次只看这一句就能照做。',
-    '边写边整理、持续迭代：写前先用 experience_search 看有没有同类——重复就不新增（或更新确认），碎片、过时、写错的用 experience_manage edit/delete 合并成更通用的结论；每次复盘顺手清理库里同类多条。任务开始涉及项目判断/方法/数字时，也先查经验库。',
+    '先定归属再写：不传 scope 时，单团队默认写本团队，其余默认写当前项目（按会话工作目录，只在同项目会话互通）。改某个插件/项目里的入口、版本、路径、布局这类局部细节写项目或团队，绝不写公共；能省略就省略——改一个插件不等于要记一条。',
+    '只有放之四海皆准、跨项目都能复用的通用方法、工具坑与用户偏好才显式传 scope:"global" 写公共；拿不准就留在项目/团队，别把项目私事留在公共。',
+    '该写的触发点：验证过的可复用做法、工具坑、环境/项目事实；用户明确的偏好、需求或雷区；自己判断错了并找到真因；多轮排查才定位的根因与验证方式。改某个插件的一次性小入口/小版本细节、临时进度、未验证猜测、流水账和隐私不记。',
+    '写前先抽象、归纳成能迁移的结论：一条一个结论，写成「触发条件 + 结论/做法 + 依据或验证方式」，去掉「这次/刚才」这类流水账主语；只对某项目成立的细节留在项目/团队层，公共层去掉具体项目名/路径。让人下次只看这一句就能照做。',
+    '边写边整理、持续迭代：写前先用 experience_search 看有没有同类——重复就不新增（或确认），碎片、过时、写错的用 experience_manage edit/delete 合并成更通用的结论；每次复盘顺手清理库里同类多条。任务开始涉及项目判断/方法/数字时，也先查经验库。',
     '调用签名（PTC 里直接在 run_code 里 await tools.<名字>(...)）：experience_learn({text:"触发条件 + 结论/做法 + 依据", tags:"分类"})、experience_search({query:"关键词"})、experience_manage({action:"list"})；工具表没列全就先 tool_search({names:["experience_learn"]}) 看 schema。',
   ];
 }
@@ -971,19 +973,19 @@ export function teamMemoryFor(sessionId) {
     if (member || origin) hits.push({ team: t, member: member || null });
   }
   if (!hits.length) return '';
-  const lines = ['【团队记忆归属】你在 ' + hits.length + ' 个团队里，记忆按团队区分；不属于团队的记忆进公共，不再按对话区分：'];
+  const lines = ['【团队记忆归属】你在 ' + hits.length + ' 个团队里，记忆按团队区分；不属于团队的项目细节进当前项目（默认），公共只收跨项目/跨团队通用的结论，不再按对话区分：'];
   for (const h of hits) {
     const t = h.team;
     const who = h.member && h.member.isLead === true ? '负责人' : (h.member ? '成员「' + h.member.role + '」' : '发起会话');
     lines.push('- ' + t.name + '（teamId: ' + t.id + '；你是' + who + '）');
   }
-  lines.push('写经验用 experience_learn：归属只有公共和团队，不再按对话区分；单团队默认本团队，普通对话/多团队默认公共。');
+  lines.push('写经验用 experience_learn：归属有三层——项目（project，按当前工作目录，只在同项目会话互通）/ 团队（team）/ 公共（global）；单团队默认本团队，其余默认当前项目；公共要显式传 scope:"global"，只放跨项目都成立的通用结论。');
   lines.push('不是什么都进记忆：只记能加快以后项目的方法/工具坑/项目事实，和用户偏好、需求与雷区；不记密码/密钥/私人联系方式等隐私，不记临时进度、猜测、流水账。');
-  lines.push('公共记忆（scope:"global"）只收值得跨项目/跨团队复用的；只在某个队内或本项目成立的结论不要放公共。面板条目的「改 → 归属」可以在公共/团队之间调整。');
+  lines.push('改某个插件/项目里的入口、版本、路径、布局等局部细节写项目或团队，不要放公共；觉得一次性、不值得复用的就不写。公共记忆（scope:"global"）只收值得跨项目/跨团队复用的；只在某个队内或本项目成立的结论不要放公共。面板条目的「改 → 归属」可以在公共/项目/团队之间调整。');
   lines.push('多团队会话：项目/本队结论请显式传 scope:"team" 并同时给 teamId（上面的 id），别因为默认公共就把项目细节留在公共；只给 scope:"team" 不给 teamId 会被拒。');
   lines.push('整理记忆用 experience_manage（action: list / edit / delete）：公共条目和本队（含新队继承来的旧队）条目都能删能改——模型对话写进公共的旧记忆，过时、重复、无用或错放公共的，直接删掉，或改归属挪回团队；把值得跨队复用的团队经验改成 scope:"global" 共享出去。只动当前会话看得见的条目（别的队的私有记忆动不了），先看清楚再动手，别批量乱删。');
   lines.push('新团队会自动继承发起会话所在旧团队的团队记忆（继承来的只读进来，新写的仍归本队）；换团队不丢老队经验。');
-  lines.push('experience_search / experience_recall 会自动读「公共 + 你的团队（多个队都算）」记忆。');
+  lines.push('experience_search / experience_recall 会自动读「公共 + 当前项目 + 你的团队（多个队都算）」记忆。');
   lines.push(...memoryLoopLines());
   return lines.join('\n');
 }
@@ -995,11 +997,11 @@ export function memoryScopeFor(sessionId) {
   const team = teamMemoryFor(key);
   if (team) return team;
   return [
-    '【记忆归属】非团队记忆放公共，不按对话区分；只有某个团队内部才成立的结论才写团队记忆（scope:"team"，多团队要带 teamId）。',
+    '【记忆归属】不传 scope 时：单团队默认写本团队；其余默认写当前项目（按会话工作目录，只在同项目会话互通），不再按单个对话拆分。公共记忆（scope:"global"）只收跨项目都成立的通用方法、工具坑与用户偏好——必须显式传 scope:"global" 才写；改某个插件/项目的入口、版本、路径等局部细节写项目或团队，别塞进公共，更不要每改一次插件就记一条。',
     '不是什么都进记忆：只记能加快以后项目的方法/工具坑/项目事实，和用户偏好、需求与雷区；不记密码/密钥/私人联系方式等隐私，不记临时进度、猜测、流水账。',
-    '公共记忆（scope:"global"）只收值得跨项目/跨团队复用的内容，项目内细节不要放公共；面板条目的「改 → 归属」可以在公共/团队之间调整。',
+    '公共记忆（scope:"global"）只收值得跨项目/跨团队复用的内容，项目内细节放项目（默认）不要放公共；面板条目的「改 → 归属」可以在公共/项目/团队之间调整。',
     '整理记忆用 experience_manage（action: list / edit / delete）：当前会话看得见的条目都能删能改（含公共旧条目）——模型对话写出的旧记忆过时、重复、无用的直接删，值得跨队复用的写公共。只动当前会话看得见的条目，先看清楚再动手，别批量乱删。',
-    'experience_search / experience_recall 会自动读「公共 + 你所在团队」的记忆；普通对话默认读公共。',
+    'experience_search / experience_recall 会自动读「公共 + 当前项目 + 你所在团队」的记忆。',
     ...memoryLoopLines(),
   ].join('\n');
 }

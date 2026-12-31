@@ -12,7 +12,7 @@ DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协�
 
 ## 三步上手
 
-1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.6.2](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.6.3) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
+1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.6.4](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.6.4) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
 
 2. 重启桌面端。新会话那一行右侧有「团队」入口（下拉列出团队 +「+ 新建团队」）；打开任一对话后，会话顶部出现「团队」tab；右上角悬浮球常驻（默认打开**记忆页**，点头部「记忆 / 团队」分段切到团队页）。团队是对话组成员时「团队」tab 自动显示该队；没有团队的对话可直接在面板里「+ 新建团队」。
 
@@ -61,7 +61,7 @@ DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协�
 - **团队**：`team_create` / `team_list` / `team_assign` / `team_send` / `team_report` / `team_stop` / `team_set_model`，以及任务板 `team_board_*`、交付 `team_worktree` / `team_collect` / `team_merge`。
 - **作战手册**：`team_harness_status` / `team_harness_edit` / `team_harness_refine`（负责人提案→隔离探针→合并/采用→经验入库；真机模型探针未验证）。
 - **会话**：`session_spawn` / `session_list` / `session_status` / `session_send`。
-- **记忆**：`experience_search` / `experience_recall` / `experience_learn` / `experience_manage`（受 `memoryEnabled` 总开关控制，**首次安装默认关闭**，开启并保存重载后才注册）；归属只有公共 `global` 和团队 `team:<id>`。不传 `scope` 时单团队默认本团队、普通/多团队默认公共；多团队要写某个队须显式 `scope:"team"` + `teamId`；只有值得跨队复用的才放公共。
+- **记忆**：`experience_search` / `experience_recall` / `experience_learn` / `experience_manage`（受 `memoryEnabled` 总开关控制，**首次安装默认关闭**，开启并保存重载后才注册）；归属分三层：**项目 `project:<hash>`（按会话工作目录，只在同项目会话互通）、团队 `team:<id>`、公共 `global`**。不传 `scope` 时单团队默认本团队、其余默认当前项目；公共只收跨项目通用的结论，要显式 `scope:"global"` 才写，改插件/项目的局部细节留在项目或团队，别塞公共。多团队要写某个队须显式 `scope:"team"` + `teamId`。旧 `session:<sid>` 数据/参数读取时兼容为公共。
 - **自检**：`dialectic_check` / `dialectic_verify` / `jargon_check`；完整表格见 [docs/FEATURES.md](docs/FEATURES.md)。
 
 ## 数据文件（`$DSH_HOME` 默认 `~/.dsh`）

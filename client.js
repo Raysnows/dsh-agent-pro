@@ -4045,15 +4045,20 @@ window.__ModuleLoader__.load({
         load('')
         if (searchRef.current) { try { searchRef.current.focus() } catch (e) { /* 忽略 */ } }
       }
-      // 归属选项：只有公共 + 所在团队（不按对话区分）；改归属由后端再校验一次。
+      // 归属选项：公共 + 当前项目 + 所在团队；改归属由后端再校验一次。
       const scopeOptions = (function () {
-        const out = [{ value: 'global', label: '公共（所有对话可见）' }]
+        const out = [{ value: 'global', label: '公共（所有对话可见，只放跨项目通用）' }]
         const seen = { global: 1 }
+        if (list.hasProject) { out.push({ value: 'project', label: '项目（当前工作区，仅同项目可见）' }); seen.project = 1 }
         for (const t of (list.teams || [])) {
           const v = 'team:' + t.id
           if (seen[v]) continue
           seen[v] = 1
           out.push({ value: v, label: '团队 · ' + (t.name || t.id) + (t.inherited ? '（继承来的）' : '') })
+        }
+        if (editing && editing.scope && /^project:/.test(editing.scope) && !seen.project) {
+          seen.project = 1
+          out.push({ value: editing.scope, label: '项目（当前）' })
         }
         if (editing && editing.scope && /^team:/.test(editing.scope) && !seen[editing.scope]) {
           seen[editing.scope] = 1
@@ -4061,7 +4066,7 @@ window.__ModuleLoader__.load({
         }
         return out
       })()
-      const scopeSegOpts = [{ value: '', label: '全部' }, { value: 'global', label: '公共' }].concat((list.teams || []).length ? [{ value: 'team', label: '团队' }] : [])
+      const scopeSegOpts = [{ value: '', label: '全部' }, { value: 'global', label: '公共' }].concat(list.hasProject ? [{ value: 'project', label: '项目' }] : []).concat((list.teams || []).length ? [{ value: 'team', label: '团队' }] : [])
       const metaBits = []
       if (stat.model) metaBits.push(stat.model)
       if (stat.dim) metaBits.push(stat.dim + ' 维')
@@ -4139,7 +4144,7 @@ window.__ModuleLoader__.load({
                           className: 'agiep-mem-edit-scope', value: editing.scope || 'global', 'aria-label': '修改归属',
                           onChange: function (e) { const v = e.target.value; setEditing(function (x) { return Object.assign({}, x, { scope: v }) }) },
                         }, scopeOptions.map(function (o) { return h('option', { key: o.value, value: o.value }, o.label) })),
-                        h('div', { className: 'agiep-mem-hint' }, '归属：公共给所有对话看；团队只给本队。不记密码/密钥/隐私。'),
+                        h('div', { className: 'agiep-mem-hint' }, '归属：公共只放跨项目通用（所有对话可见）；项目只给同工作区；团队只给本队。不记密码/密钥/隐私。'),
                         h('div', { className: 'agiep-mem-edit-foot' },
                           h('button', { type: 'button', className: 'agiep-mem-btn pri', disabled: busy, onClick: save }, busy ? '保存中…' : '保存'),
                           h('button', { type: 'button', className: 'agiep-mem-btn', onClick: function () { setEditing(null) } }, '取消')))
@@ -4161,13 +4166,13 @@ window.__ModuleLoader__.load({
                       h('div', { className: 'agiep-mem-item-foot' },
                         h('div', { className: 'agiep-mem-meta' },
                           h('span', { key: 'sc', className: 'agiep-mem-tag agiep-mem-scope' + ((!it.scope || it.scope === 'global') ? ' is-global' : ''), title: String(it.scope || 'global') },
-                            (!it.scope || it.scope === 'global' || String(it.scope).indexOf('session:') === 0) ? '公共' : '团队'),
+                            (!it.scope || it.scope === 'global' || String(it.scope).indexOf('session:') === 0) ? '公共' : (String(it.scope).indexOf('project:') === 0 ? '项目' : '团队')),
                           tags.map(function (t, k) { return h('span', { key: k, className: 'agiep-mem-tag' }, t) })),
                         h('div', { className: 'agiep-mem-foot-right' },
                           h('span', { className: 'agiep-mem-time', title: it.at ? ('更新于 ' + fmtShortTime(it.at)) : '时间未知' }, fmtShortTime(it.at)),
                           h('span', { className: 'agiep-mem-rowbtns' },
                             h('button', { type: 'button', className: 'agiep-mem-btn', 'aria-label': '编辑这条记忆',
-                              onClick: function () { setConfirmDel(null); setConfirmPos(null); setEditing({ id: it.id, text: String(it.text || ''), tags: String(it.tags || ''), scope: (/^team:/.test(String(it.scope || '')) ? String(it.scope) : 'global') }) } }, '改'),
+                              onClick: function () { setConfirmDel(null); setConfirmPos(null); setEditing({ id: it.id, text: String(it.text || ''), tags: String(it.tags || ''), scope: (/^project:/.test(String(it.scope || '')) ? 'project' : (/^team:/.test(String(it.scope || '')) ? String(it.scope) : 'global')) }) } }, '改'),
                             h('button', { type: 'button', className: 'agiep-mem-btn danger del', 'aria-label': '删除这条记忆',
                                 'aria-haspopup': 'dialog', 'aria-expanded': confirmDel === id ? 'true' : 'false',
                                 onClick: function (e) {
@@ -4181,16 +4186,16 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'agiep-empty-ico', 'aria-hidden': 'true' }, ICON_BOOK),
                     h('h3', null, activeFilter ? '没有匹配的记忆' : '还没有记忆'),
                     h('p', null, activeFilter
-                      ? (q ? '没有包含「' + q.slice(0, 20) + '」且符合当前筛选的条目' : (scopeF === 'team' ? '这个范围还没有团队专属记忆' : '当前筛选条件下没有条目'))
+                      ? (q ? '没有包含「' + q.slice(0, 20) + '」且符合当前筛选的条目' : (scopeF === 'team' ? '这个范围还没有团队专属记忆' : (scopeF === 'project' ? '当前项目还没有专属记忆' : '当前筛选条件下没有条目')))
                       : (memOn ? '值得留下的经验会自动收进来；归属与收录规则见下方说明' : '本会话记忆开关已关，打开后才会读取列表')),
                     activeFilter
                       ? h('button', { type: 'button', className: 'agiep-empty-btn', onClick: resetFilters }, '清空筛选')
                       : null))),
         h('details', { className: 'agiep-mem-notes' },
           h('summary', null, '归属与收录规则'),
-          h('div', { className: 'agiep-mem-hint' }, '记忆按归属分两类：当前可见 ' +
-            (stat.count === null || stat.count === undefined ? '若干' : stat.count) + ' 条 = 公共 + 你所在的团队（多个队都算）。不按对话隔离；开关只管这个会话召不召回。'),
-          h('div', { className: 'agiep-mem-hint' }, '非团队记忆默认进公共，不按对话区分；单团队默认写本团队。只记值得留下的方法、项目事实与偏好，不记密码/密钥/隐私。归属可在「改」里调整。')),
+          h('div', { className: 'agiep-mem-hint' }, '记忆按归属分三类：当前可见 ' +
+            (stat.count === null || stat.count === undefined ? '若干' : stat.count) + ' 条 = 公共 + 当前项目 + 你所在的团队（多个队都算）。不按单个对话拆分（同项目互通）；开关只管这个会话召不召回。'),
+          h('div', { className: 'agiep-mem-hint' }, '不传 scope 时单团队默认写本团队，其余默认写当前项目（不按单个对话区分）；公共只放跨项目通用结论，改插件/项目的局部细节放项目或团队。只记值得留下的方法、工具坑与偏好，不记密码/密钥/隐私。归属可在「改」里调整。')),
         confirmDel && confirmPos
           ? h(Portal, null, h('div', { className: 'agiep-pc', role: 'dialog', 'aria-label': '删除确认',
               style: { position: 'fixed', left: confirmPos.left + 'px', top: confirmPos.top + 'px', right: 'auto', bottom: 'auto' },

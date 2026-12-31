@@ -11,7 +11,7 @@ import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChat
 import { readTeamChat, teamSay, setTeamSayMode, resumeMember, refreshModelTags, modelTagView, modelTagsView, readModelTags, setModelTags, leadGuardTeam, allowlistFile, allowlistInfo, boardAdd, boardLines, boardUpdate, boardView, collectWorktree, createTeam, deliverMerge, deleteTeam, listSessions, stopMember, stopMembers, readAllowlistFile, readTeams, registerRouterTools, sendToMember, setTeamApproval, setTeamConflict, setTeamLeadGuard, setTeamMode, setTeamWorktree, leadTeamOf, reapDoneMembers, recycleProbeSessions, tagsFor, teamLogView, tierOfBest, teamSetModel, teamView, writeAllowlistFile, writeTeams } from './router.js';
 import z from '@deepseek-ai/schemastery';
 import { lexicalScore, localEntries, localRefresh, localSearch, localUpsert, localPrune, localEdit, localDelete, readScopeMap, setScope, dropScope, resolveDataDir, expandHome } from './store.js';
-import { filterByScope, normScope, scopesFor, scopeFromArg, scopeLabel } from './scope.js';
+import { filterByScope, normScope, projectScopeOf, scopesFor, scopeFromArg, scopeLabel } from './scope.js';
 import { MODEL as BUILTIN_MODEL, HF_BASES, embed as embedBuiltin, status as builtinStatus, dirOf as builtinDirOf, pullModelStream, downloadModelFileFromMirrors, installOnnxRuntime } from './localembed.js';
 import { applyFloor, bm25Index, bm25Rank, cosine, decayFactor, edgeOrder, mmrSelect, packBlock, textSimilarity, normQuery, rankCandidates, RecallCache, shouldRerank, mergeRecent } from './recall.js';
 import { fetchBounded, TIMEOUTS } from './http.js';
@@ -1438,15 +1438,40 @@ export function apply(ctx, config = {}) {
     });
   } catch (e) { console.warn('[agiep-2048] scratch root hook unavailable:', String((e && e.message) || e)); }
 
+  /** 宿主实时会话的工作目录 → 项目归属；取不到返回空串。 */
+  function projectScopeOfSession(sid) {
+    const bare = String(sid || '').replace(/^session-/, '');
+    if (!bare) return '';
+    try {
+      const sv = ctx && typeof ctx.get === 'function' ? ctx.get('sessions') : null;
+      let sess = sv && typeof sv.get === 'function' ? (sv.get('session-' + bare) || sv.get(bare)) : null;
+      if (!sess) {
+        const ag = ctx && typeof ctx.get === 'function' ? ctx.get('agents') : null;
+        const a = ag && typeof ag.get === 'function' ? ag.get('session-' + bare) : null;
+        sess = a && a.session;
+      }
+      const cwd = sess && sess.header && sess.header.cwd;
+      return typeof cwd === 'string' && cwd ? projectScopeOf(cwd) : '';
+    } catch { return ''; }
+  }
+  /** 工具调用方的会话目录 → 项目归属（exec.agent.session.header.cwd）；取不到返回空串。 */
+  function projectScopeOfExec(exec) {
+    try {
+      const cwd = exec && exec.agent && exec.agent.session && exec.agent.session.header && exec.agent.session.header.cwd;
+      return typeof cwd === 'string' && cwd ? projectScopeOf(cwd) : '';
+    } catch { return ''; }
+  }
   /** viewTeamId：团队页「只看不绑」正在看的队；给了就把该队加入可见/可归属范围，
    *  这样记忆不跟当前对话所属走，团队页看哪个队就显示哪个队的团队记忆。不传时只有公共 + 本会话所属团队。
    *  团队记忆继承（2026-12-21）：teamIds 是「自己的队」（可写、可改归属），
    *  readTeamIds = teamIds + 它们 memoryFrom 里挂的旧团队（只读放行；新队自动继承旧队记忆）。 */
-  function scopeCtx(sid, viewTeamId) {
+  function scopeCtx(sid, viewTeamId, projectScope) {
     const key = String(sid || '').replace(/^session-/, '');
     const extra = String(viewTeamId || '').trim().replace(/^team:/, '');
+    // 项目归属：会话的工作目录（同项目会话互通，换目录看不到），不存路径本身。
+    const proj = /^project:[\w.-]{1,80}$/.test(String(projectScope || '')) ? String(projectScope) : projectScopeOfSession(key);
     // 一个会话可能在多个队（同一负责人会话带两个队）：把每个所属团队都加入可见范围。
-    // 可见范围只有公共 + 所属团队；不再按对话隔离（非团队记忆都在公共）。
+    // 可见范围 = 公共 + 当前项目 + 所属团队（非团队的项目细节走项目，公共只放通用）。
     const teamIds = [];
     const teamNames = {};
     const all = [];
@@ -1482,15 +1507,23 @@ export function apply(ctx, config = {}) {
         }
       }
     }
-    return { allowed: scopesFor(key, readTeamIds), map: readScopeMap(cfg.dataDir), teamId: teamIds[0] || '', teamIds: teamIds, readTeamIds: readTeamIds, teamNames: teamNames };
+    return { allowed: scopesFor(key, readTeamIds, proj), map: readScopeMap(cfg.dataDir), teamId: teamIds[0] || '', teamIds: teamIds, readTeamIds: readTeamIds, teamNames: teamNames, project: proj };
   }
 
-  /** 面板改归属：归属只有公共/团队（不再按对话区分）。返回 { scope } 或 { error }。
-   *  防越权：不能把条目挪进自己不在的队；旧 session 参数兼容为公共。 */
+  /** 面板改归属：公共 / 项目（仅当前项目）/ 团队（仅自己的队）。返回 { scope } 或 { error }。
+   *  防越权：不能把条目挪进自己不在的队或别的项目；旧 session 参数兼容为公共。 */
   function targetScope(raw, sid, scx) {
     const s = String(raw == null ? '' : raw).trim();
     if (!s) return { error: '缺少归属 scope' };
     if (s === 'global' || s === 'session' || s.indexOf('session:') === 0) return { scope: 'global' };
+    if (s === 'project' || s === 'workspace') {
+      if (!scx.project) return { error: '当前会话没有工作目录，不能设为项目记忆' };
+      return { scope: scx.project };
+    }
+    if (s.indexOf('project:') === 0) {
+      if (!scx.project || s !== scx.project) return { error: '不能把记忆放进别的项目（只能放当前工作目录对应的项目）' };
+      return { scope: s };
+    }
     if (s === 'team') {
       if (!scx.teamIds.length) return { error: '当前对话不在任何团队里，不能设为团队记忆' };
       if (scx.teamIds.length > 1) return { error: '你在多个团队里，要指定 teamId 才知道放哪个队' };
@@ -1694,7 +1727,7 @@ export function apply(ctx, config = {}) {
     }
   }, 'agiep-2048: 团队群聊规范（说人话、先回复再做事、空闲队员可接话）');
 
-  // 记忆归属提示（所有会话）：归属只有公共/团队；非团队记忆进公共；只记值得的、不记隐私；多团队要 teamId。
+  // 记忆归属提示（所有会话）：归属分公共/项目/团队；普通会话默认当前项目，单团队默认团队；公共要显式且只收通用；只记值得的、不记隐私。
   // 只在「记忆功能」总开关打开时注册：关掉后一个字都不往提示词里插，免得跟别的记忆插件规则打架。
   if (cfg.memoryEnabled === true) {
     ctx.effect(() => {
@@ -2049,7 +2082,7 @@ try {
           try { const cx = await memCats(); cats = cx.cats; totalAll = cx.total; } catch { /* 分类算不出来不影响列表 */ }
           // 归属选项：自己的队 + 继承来的旧队（继承的标 inherited，面板上能区分；改归属仍只允许自己的队）
           const teams = listSid ? sc.readTeamIds.map((id) => ({ id, name: sc.teamNames[id] || id, inherited: sc.teamIds.indexOf(id) < 0 })) : [];
-          sendJson(res, 200, { ok: true, items, offset, limit, q, cats, totalAll, teams, sessionId: listSid || null, scopeFiltered: !!listSid });
+          sendJson(res, 200, { ok: true, items, offset, limit, q, cats, totalAll, teams, hasProject: !!sc.project, sessionId: listSid || null, scopeFiltered: !!listSid });
         } catch (e) {
           sendJson(res, 500, { ok: false, error: String((e && e.message) || e).slice(0, 300) });
         }
@@ -2124,9 +2157,9 @@ try {
         if (cfg.memoryRecall === false) return { query: args.query, mode: cfg.vectorMode, count: 0, items: [], note: '记忆检索已关闭（设置页「记忆检索」开关）' };
         const k = Math.min(8, Math.max(1, Number(args.k ?? cfg.topK)));
         const sidS = sidOfExec(exec);
-        const scS = scopeCtx(sidS);
+        const scS = scopeCtx(sidS, undefined, projectScopeOfExec(exec) || projectScopeOfSession(sidS));
         const r = await search(args.query, k, { tags: args.tags, sessionId: sidS, allowed: scS.allowed, scopeMap: scS.map });
-        // 只给这个会话看得见的（全局 + 它的团队 + 它自己）；拿不到会话就只剩全局
+        // 只给这个会话看得见的（公共 + 当前项目 + 所属团队）；拿不到会话就只剩公共
         const items = filterByScope(r.items, scS.map, scS.allowed);
         return {
           query: args.query,
@@ -2162,7 +2195,7 @@ try {
         const k = Math.min(8, Math.max(1, Number(args.k ?? cfg.topK)));
         const cap = Number(args.maxChars ?? cfg.recallMaxChars) || 0;
         const sidS = sidOfExec(exec);
-        const scS = scopeCtx(sidS);
+        const scS = scopeCtx(sidS, undefined, projectScopeOfExec(exec) || projectScopeOfSession(sidS));
         const r = await search(args.query, k, { tags: args.tags, sessionId: sidS, allowed: scS.allowed, scopeMap: scS.map });
         // 打包：不给模型看浮点分（噪声），带上条目日期；最相关的放开头与结尾（Lost in the Middle）
         const sideR = sidOfExec(exec);
@@ -2182,9 +2215,11 @@ try {
       description:
         '主动记录，不等用户说「记一下」：每次任务/排查收尾前自检，踩坑、被纠正、验证出可复用做法/项目事实/用户偏好时调用。' +
         '把教训归纳成一句话：写「触发条件 + 结论/做法 + 依据」，别写「这次/刚才」的流水账；写前先 experience_search 查有无同类，碎片、过时、写错的用 experience_manage 合并整理、持续迭代。写之前先确认这条教训成立（有证据），不写猜测。' +
-        '归属只有公共（global）和团队（team），不再按对话区分：单团队默认本团队；普通对话/多团队默认公共。' +
-        '记忆只记值得留下的：能加快以后项目的方法、工具坑、项目事实、用户偏好与需求；不记密码/密钥/私人联系方式等隐私，也不记临时进度、待确认猜测、一查就忘的流水账。' +
-        '多团队会话要写团队记忆时同时给 scope="team" 和 teamId；项目内结论别留在公共。' +
+        '归属分三层（学 sage-mem 的 project 类 / dsh-mnemon 的项目档案）：项目（project，默认）/ 团队（team）/ 公共（global）。' +
+        '不传 scope 时：单团队默认本团队；其余默认当前项目（按会话工作目录，只在同项目会话可见），不再把普通对话的插件/项目细节塞进公共。' +
+        '只有放之四海皆准、跨项目/跨团队都成立的通用方法、工具坑与用户偏好才显式传 scope:"global"；改某个插件/项目里的入口、版本、路径、布局等局部细节写项目，别写公共，也不算通用经验可省略不记。' +
+        '记忆只记值得留下的：能加快以后项目的方法、工具坑、环境/项目事实、用户偏好与需求；不记密码/密钥/私人联系方式等隐私，也不记临时进度、待确认猜测、一查就忘的流水账。' +
+        '多团队会话要写团队记忆时同时给 scope="team" 和 teamId。' +
         '写错或过期的条目用 experience_manage 改/删；值得跨队共享的用 experience_manage 把 scope 改成 "global"。',
       parameters: {
         type: 'object',
@@ -2192,7 +2227,7 @@ try {
         properties: {
           text: { type: 'string', description: '教训本身，一句话，带适用条件' },
           tags: { type: 'string', description: '分类标签，如 cache / persona / evidence' },
-          scope: { type: 'string', enum: ['global', 'team'], description: '这条给谁看：不传=默认（单团队→本团队；普通对话/多团队→公共）/ global=公共，所有对话都能检索（放值得留下的通用方法、工具坑、项目事实、用户偏好；隐私与流水账不要放）/ team=只有本团队（多团队会话需同时给 teamId）' },
+          scope: { type: 'string', enum: ['project', 'team', 'global'], description: '这条给谁看：不传=默认（单团队→本团队；其余→当前项目）/ project=当前项目（只与同工作目录的会话互通，插件/项目局部细节放这里）/ team=本团队（多团队会话需同时给 teamId）/ global=公共，所有对话都能检索，只放跨项目通用的方法、工具坑、用户偏好（隐私与流水账不要放；插件/项目的局部细节别放这里）' },
           teamId: { type: 'string', description: '可选：scope=team 时指定写进哪个团队；多团队会话必须给，单团队可省' },
         },
         required: ['text'],
@@ -2204,10 +2239,11 @@ try {
         const text = typeof a.text === 'string' ? a.text : (typeof a.lesson === 'string' ? a.lesson : '');
         if (!text.trim()) return { ok: false, error: 'text 必填（非空字符串）。参数名是 text；lesson 只是兼容别名。本次未写入，也没调用 embedding。' };
         const sid = sidOfExec(exec);
-        const scx = scopeCtx(sid);
-        // 归属解析（2026-12-18 晚）：只有公共/团队；单团队默认本团队，普通对话/多团队默认公共；不再按对话区分。
+        const scx = scopeCtx(sid, undefined, projectScopeOfExec(exec) || projectScopeOfSession(sid));
+        // 归属解析（2026-12-31）：项目（默认，当前工作目录）/ 团队（默认，单团队）/ 公共（显式才写）。
         // 多团队会话（同一负责人同时在两个队）无法猜写哪个队：显式 scope=team 时必须有 teamId，否则报错让模型补。
         const wantTeam = String(a.teamId || '').trim().replace(/^team:/, '');
+        const scopeArg = String(a.scope == null ? '' : a.scope).trim();
         let scope;
         if (wantTeam) {
           if (scx.teamIds.indexOf(wantTeam) < 0) return { ok: false, error: 'teamId ' + wantTeam + ' 不是你所在的团队（你在：' + (scx.teamIds.join('、') || '无') + '）。本次未写入。' };
@@ -2216,8 +2252,16 @@ try {
           return { ok: false, error: '你在多个团队里（' + scx.teamIds.join('、') + '），scope=team 要同时给 teamId 才知道写哪个队。本次未写入。' };
         } else if (a.scope === 'team' && !scx.teamIds.length) {
           return { ok: false, error: '你不在任何团队里，不能写团队记忆；请用 scope:"global" 或省略 scope 写公共。本次未写入。' };
+        } else if (scopeArg === 'project' || scopeArg === 'workspace') {
+          if (!scx.project) return { ok: false, error: '当前会话没有工作目录，不能写项目记忆；请用 scope:"global"（仅限跨项目通用）或 scope:"team" + teamId。本次未写入。' };
+          scope = scx.project;
+        } else if (scopeArg.indexOf('project:') === 0) {
+          if (!scx.project || scopeArg !== scx.project) return { ok: false, error: '不能写别的项目的记忆（只能写当前会话工作目录对应的项目）。本次未写入。' };
+          scope = scopeArg;
+        } else if (scopeArg && ['global', 'team', 'session'].indexOf(scopeArg) < 0 && scopeArg.indexOf('team:') !== 0) {
+          return { ok: false, error: '不认识的归属 scope：' + scopeArg.slice(0, 30) + '（只支持 project / team / global）。本次未写入。' };
         } else {
-          scope = scopeFromArg(a.scope, sid, scx.teamIds);
+          scope = scopeFromArg(a.scope, sid, scx.teamIds, scx.project);
         }
         const w = await upsert(text, a.tags, scope);
         return {
@@ -2238,10 +2282,10 @@ try {
     ctx.tools.register({
       name: 'experience_manage',
       description:
-        '整理记忆：list 列出当前会话看得见的条目（公共 + 你的团队 + 新队继承来的旧队记忆）；edit 改正文/标签/归属；delete 删条目。' +
-        '公共条目和本队条目一样可以删改：模型对话写进公共的旧记忆，过时、重复、无用或错放公共的，直接 delete，或 edit 改归属挪回团队；公共是共享的，任何会话看得见的公共条目都能动。' +
-        'id 从 list 或 experience_search 的结果里拿。用于清理过期、重复、无用的记忆，把值得跨队/新队复用的团队经验改成 scope:"global" 挪进公共，或纠正写错的条目。' +
-        '只能动自己看得见的条目（别的队的私有记忆看不到也动不了）；先看清楚再动手，删前确认确实是没用的，别批量乱删；留下的必须是值得的方法/工具坑/项目事实/用户偏好，不记隐私与流水账。',
+        '整理记忆：list 列出当前会话看得见的条目（公共 + 当前项目 + 你的团队 + 新队继承来的旧队记忆）；edit 改正文/标签/归属；delete 删条目。' +
+        '公共、项目和本队条目都能删改：模型对话写进公共的旧记忆，过时、重复、无用或错放公共的项目细节，直接 delete，或 edit 改归属挪回项目/团队；公共是共享的，任何会话看得见的公共条目都能动。' +
+        'id 从 list 或 experience_search 的结果里拿。用于清理过期、重复、无用的记忆，把值得跨项目泛化的改成 scope:"global"，或纠正写错的条目。' +
+        '只能动自己看得见的条目（别的队/别的项目的私有记忆看不到也动不了）；先看清楚再动手，删前确认确实是没用的，别批量乱删；留下的必须是值得的通用方法/工具坑/项目事实/用户偏好，不记隐私与流水账。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -2250,7 +2294,7 @@ try {
           id: { type: 'number', description: 'edit/delete 必填：条目 id（来自 list 或 experience_search）' },
           text: { type: 'string', description: 'edit 可选：新的完整正文（不传=不改）' },
           tags: { type: 'string', description: 'edit 可选：新标签（逗号分隔；不传=不改）' },
-          scope: { type: 'string', enum: ['global', 'team'], description: 'edit 可选：新归属。global=公共（跨队共享）；team=团队（多团队会话要同时给 teamId）。不传=不改归属' },
+          scope: { type: 'string', enum: ['project', 'team', 'global'], description: 'edit 可选：新归属。project=当前项目；team=团队（多团队会话要同时给 teamId）；global=公共（只放跨项目通用的）。不传=不改归属' },
           teamId: { type: 'string', description: 'edit 且 scope=team 时指定团队；单团队可省，多团队必填' },
           limit: { type: 'number', description: 'list 可选：最多列几条，默认 50，最多 200' },
         },
@@ -2261,7 +2305,7 @@ try {
         const a = args && typeof args === 'object' ? args : {};
         const action = String(a.action || '').trim();
         const sid = sidOfExec(exec);
-        const scx = scopeCtx(sid);
+        const scx = scopeCtx(sid, undefined, projectScopeOfExec(exec) || projectScopeOfSession(sid));
         if (action === 'list') {
           const limit = Math.min(200, Math.max(1, Number(a.limit) || 50));
           let all = [];

@@ -1,6 +1,12 @@
 # 更新记录（dsh-agent-pro）
 
-> 最后更新：2026-12-30。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
+> 最后更新：2026-12-31。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
+
+## 0.6.4（2026-12-31）
+
+- **记忆新增项目层（学 sage-mem / dsh-mnemon 的分层）**：此前只有公共/团队两类，非团队会话修改某个插件的局部细节也默认写公共（实测云端 156 条里 152 条全是公共）。现在 `scope.js` 新增 `project:<hash>`（按 `session.header.cwd` 归一化计算，不存路径本身）；`experience_learn` 不传 scope 时单团队仍写本团队、其余默认写当前项目（只在同项目会话互通）；公共必须显式 `scope:"global"` 才写，只收跨项目通用的方法/工具坑/用户偏好。常驻提示同步补「先定归属再写」「改某个插件/项目里的入口、版本、路径、布局等局部细节写项目或团队，绝不写公共」「改一个插件不等于要记一条」，要求把结论抽象成可迁移的「触发条件 + 做法 + 依据」。
+- **检索/面板同步**：`experience_search` / `experience_recall` / `experience_manage` 与 `/mem`、`/memstat` 的可见范围变为「公共 + 当前项目 + 所属团队（含继承）」；面板归属筛选与「改 → 归属」加入「项目（当前工作区）」，条目标签显示公共/项目/团队；`experience_manage` 改归属只能在公共/当前项目/本队之间移动，不能挪进别的项目。`experience_learn` 对未知 scope、无工作目录写项目、写别的项目都直接拒绝，不再静默落公共。
+- 回归：新增 `tests/memory-project-scope.mjs` 21 项（项目 key 归一化、默认写项目、同项目可见/跨项目不可见、显式公共跨项目可见、团队优先、无目录/别的项目/乱 scope 被拒、面板与整理改归属、提示词）；更新 `memory-team-scope` 与 `source-contract/client-logic` 旧口径断言；全部测试、`panel-lint`、`boot-check`、`sync-plugin` 通过。
 
 ## 0.6.3（2026-12-30）
 
