@@ -2238,6 +2238,7 @@ window.__ModuleLoader__.load({
           if (t.closest('.agiep-float-win')) return          // 面板本体
           if (t.closest('.agiep-float-ball')) return         // 球：开/收交给它自己
           if (t.closest('.agiep-pop')) return                // 成员卡上的浮层（portal 到 body，DOM 上在面板外）
+          if (t.closest('.agiep-pc')) return                 // 删除记忆确认浮层（portal 到 body）：点它会先把面板关了，删不掉
           if (t.closest('.agiep-tip')) return                // 悬停提示卡
           if (t.closest('.agiep-confirm')) return            // 关闭确认卡自己
           if (t.closest('.agiep-model-menu')) return          // 模型列表（portal 到 body，比浮窗高一层）
@@ -3642,6 +3643,8 @@ window.__ModuleLoader__.load({
       const [leadModel, setLeadModel] = react.useState(null)
       const [memberModelMode, setMemberModelMode] = react.useState('lead')   // lead=跟负责人 / default=各用默认
       const [leadPreset, setLeadPreset] = react.useState('yuansheng')
+      // 负责人显示名（默认「负责人」，可自定义如 队长 / 主编）
+      const [leadRole, setLeadRole] = react.useState('')
       // 用当前对话当负责人：不再新开负责人会话（要求：在某会话里新建时可以把当前会话当负责人）
       // 负责人是必有的：在对话里建队时默认就是「本对话当负责人」；从「全部团队」页建队（没有当前对话）才落到新开负责人会话。
       const [selfLead, setSelfLead] = react.useState(!!props.sessionId)
@@ -3682,6 +3685,7 @@ window.__ModuleLoader__.load({
             selfLead: !!(selfLead && props.sessionId),
             leadModel: selfLead ? null : leadModel,
             leadPreset: leadPreset,
+            leadRole: leadRole.trim() || undefined,
             // 团队运行：建队时一次写进团队存档，免得建完再补三下、还可能是错的
             leadGuard: { on: !!leadGuardOn },
             approvalMode: approvalMode,
@@ -3725,9 +3729,10 @@ window.__ModuleLoader__.load({
           }, o[1])
         }))
       }
-      const summary = rows.length + ' 名成员 · ' + (selfLead
-        ? '负责人 = 本对话'
-        : ('负责人 ' + presetLabel(leadPreset))) + ' · ' + (leadGuardOn ? '负责人只派活' : '负责人可动手')
+      const leadName = String(leadRole || '').trim() || '负责人'
+      const summary = rows.length + ' 名成员 · ' + leadName + (selfLead
+        ? ' = 本对话'
+        : ('（' + presetLabel(leadPreset) + '）')) + ' · ' + (leadGuardOn ? '负责人只派活' : '负责人可动手')
       return h('div', { className: 'agiep-cf', style: Object.assign({}, S.card, { gap: '9px', minHeight: 0 }) },
         h('div', { className: 'agiep-cf-head' },
           h('span', { className: 'agiep-cf-title' }, '新建团队'),
@@ -3823,6 +3828,9 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'agiep-cf-line' },
                   h('span', { className: 'agiep-cf-lab' }, '谁当'),
                   seg(selfLead ? 'self' : 'new', [['self', '本对话当负责人'], ['new', '新开负责人会话']], function (v) { setSelfLead(v === 'self') })),
+                h('div', { className: 'agiep-cf-line' },
+                  h('span', { className: 'agiep-cf-lab' }, '名字'),
+                  h('input', { className: 'agiep-cf-in', style: { flex: '1 1 auto', minWidth: 0, width: 'auto' }, placeholder: '负责人（可自定义，如 队长 / 主编）', 'aria-label': '负责人名字', maxLength: 20, value: leadRole, onChange: function (e) { setLeadRole(e.target.value) } })),
                 !props.sessionId
                   ? h('div', { className: 'agiep-cf-hint', style: { color: '#b45309' } }, '这个入口拿不到当前对话 id（浮窗直接打开时会这样）：选「本对话」也只会新开一个负责人会话。想要本对话当负责人，先在对话里通过「团队」栏打开面板再建。')
                   : null,

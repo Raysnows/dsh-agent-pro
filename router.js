@@ -1824,6 +1824,8 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
   const name = String(input.name || '').trim() || '未命名团队';
   // 本次团队总任务（可选）：写进负责人/成员开场提示，面板与工具建队都能传
   const task = String(input.task || '').trim().slice(0, 4000);
+  // 负责人显示名：默认「负责人」，面板与 team_create 工具都可自定义（如 队长 / 主编）
+  const leadRole = String(input.leadRole || input.leadName || '').trim().slice(0, 40) || '负责人';
   const tag = {
     symbol: String((input.tag && input.tag.symbol) || '').trim().slice(0, 2) || '',
     color: /^#[0-9a-f]{3,8}$/i.test(String((input.tag && input.tag.color) || '')) ? String(input.tag.color) : '#2563eb',
@@ -2012,7 +2014,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
     if (selfLead) {
       try {
         team.members.push({
-          id: newId('m'), role: '负责人', preset: null, isLead: true, selfLead: true, model: null,
+          id: newId('m'), role: leadRole, preset: null, isLead: true, selfLead: true, model: null,
           brief: '拆分与分派：' + name, tasks: [], reports: [],
           sessionId: selfLeadSid, workspaceId: null, cwd: cwd, createdAt: Date.now(),
         });
@@ -2021,7 +2023,7 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
           new AbortController().signal,
         );
       } catch (e) {
-        failures.push({ role: '负责人（当前对话）', error: String((e && e.message) || e).slice(0, 200) });
+        failures.push({ role: leadRole + '（当前对话）', error: String((e && e.message) || e).slice(0, 200) });
       }
       const data = readTeams();
       data.teams.push(team);
@@ -2041,8 +2043,8 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
       const created = await sc.create({ cwd, agentPreset: leadPreset });
       const sessionId = String(created.sessionId);
       markInflight(sessionId);
-      // 独立负责人会话的标题也按职位名「负责人」，不用首句「你是团队…」自动截断
-      renameHostSession(ctx, sessionId, '负责人');
+      // 独立负责人会话的标题按负责人名字/职位名钉住，不用首句「你是团队…」自动截断
+      renameHostSession(ctx, sessionId, leadRole);
       const leadAttached = await attachToWorkspace(ctx, sessionId, cwd);
       let leadModel = null;
       if (input.leadModel && input.leadModel.provider && input.leadModel.model) {
@@ -2054,12 +2056,12 @@ async function createTeam(sc, cfg, input, ctx, callerSid) {
         new AbortController().signal,
       );
       team.members.push({
-        id: newId('m'), role: '负责人', preset: leadPreset, isLead: true, model: leadModel,
+        id: newId('m'), role: leadRole, preset: leadPreset, isLead: true, model: leadModel,
         brief: '拆分与分派：' + name, tasks: [], reports: [], sessionId: String(sessionId).replace(/^session-/, ''),
         workspaceId: leadAttached.workspaceId || null, cwd: cwd, createdAt: Date.now(),
       });
     } catch (e) {
-      failures.push({ role: '负责人', error: String((e && e.message) || e).slice(0, 200) });
+      failures.push({ role: leadRole, error: String((e && e.message) || e).slice(0, 200) });
     }
   }
 
@@ -3802,6 +3804,7 @@ export function registerRouterTools(ctx, cfg = {}) {
         memoryFrom: { type: 'array', items: { type: 'string' }, description: '可选：新队继承哪些旧团队的团队记忆（teamId 列表）。不传=自动继承发起会话当前所在团队（含它们继承来的）；传 [] = 不继承' },
         lead: { type: 'boolean', description: '是否再开一个「负责人」会话做拆解与派活（智能指派）。开了以后成员任务可以留空，等负责人派' },
         leadPreset: { type: 'string', description: '负责人的预设（浅语 / 渊声），默认渊声' },
+        leadRole: { type: 'string', description: '负责人名称/职位名，默认「负责人」；可自定义如 队长 / 主编，会用在成员卡与负责人会话标题' },
         leadModel: {
           type: 'object',
           description: '负责人的模型 {provider, model}；不给就用默认模型',

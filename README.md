@@ -12,7 +12,7 @@ DeepSeek Harness（DSH）插件，主打**多样配合**的多 Agent 团队协�
 
 ## 三步上手
 
-1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.6.7](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.6.7) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
+1. **安装**：桌面端在「设置 → 插件管理」从 GitHub 仓库地址安装：`https://github.com/Raysnows/dsh-agent-pro`；或从 [Release v0.6.8](https://github.com/Raysnows/dsh-agent-pro/releases/tag/v0.6.8) 下载预打包 `.tgz` 后本地安装（或直接把 `.tgz` 的 Release 下载链接填进安装框）。CLI profile（如 `web`）可执行 `dsh plugin --profile web add https://github.com/Raysnows/dsh-agent-pro`（纯源码无编译步骤；也可指定 Release 附件 `.tgz` 地址或本机 `.tgz` 绝对路径）。
 
 2. 重启桌面端。新会话那一行右侧有「团队」入口（下拉列出团队 +「+ 新建团队」）；打开任一对话后，会话顶部出现「团队」tab；右上角悬浮球常驻（默认打开**记忆页**，点头部「记忆 / 团队」分段切到团队页）。团队是对话组成员时「团队」tab 自动显示该队；没有团队的对话可直接在面板里「+ 新建团队」。
 
