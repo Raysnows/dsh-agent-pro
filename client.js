@@ -5501,8 +5501,8 @@ window.__ModuleLoader__.load({
               for (const t of (j.teams || [])) {
                 if (!t.tag) continue
                 for (const m of (t.members || [])) {
-                  // 带上 isLead：侧栏行靠它决定画直条还是波纹
-                  map[String(m.sessionId).replace(/^session-/, '')] = Object.assign({}, t.tag, { lead: m.isLead === true })
+                  // 带上 isLead 与团队身份：侧栏行靠它决定画直条还是波纹、以及在负责人行上放堆叠开关
+                  map[String(m.sessionId).replace(/^session-/, '')] = Object.assign({}, t.tag, { lead: m.isLead === true, teamId: String(t.id || ''), teamName: String(t.name || '') })
                 }
               }
             }
@@ -5518,6 +5518,24 @@ window.__ModuleLoader__.load({
      * 整行淡色底用「data 属性 + 注入样式表」实现，React 重渲染不会把 CSS 冲掉。
      */
     const ROW_CSS_ID = 'agiep-team-row-style'
+
+    // 团队对话堆叠：默认折叠（只显示负责人）；本机记住用户展开过的团队。
+    const STACK_LS_KEY = 'agiep-expanded-teams'
+    function readExpandedTeams() {
+      try {
+        const raw = JSON.parse(window.localStorage.getItem(STACK_LS_KEY) || '[]')
+        return new Set(Array.isArray(raw) ? raw.map(String) : [])
+      } catch (e) { return new Set() }
+    }
+    function writeExpandedTeams(set) {
+      try { window.localStorage.setItem(STACK_LS_KEY, JSON.stringify(Array.from(set))) } catch (e) { /* 隐私模式写不进去 */ }
+    }
+    function stackHiddenFor(tag, leaderPresent, expandedTeams) {
+      return !!(tag && tag.teamId && !tag.lead && leaderPresent && !expandedTeams.has(tag.teamId))
+    }
+    function stackButtonLabel(expanded, count) {
+      return expanded ? '▾' : '▸' + String(count || 0)
+    }
 
     function ensureRowCss() {
       // 不能"存在就 return"：插件热重载后旧 <style> 还在，内容却是上一版的，
@@ -5540,6 +5558,10 @@ window.__ModuleLoader__.load({
         '  color-mix(in srgb, var(--agiep-team-color,#2563eb) 14%, transparent) 42%,',
         '  transparent 88%) !important;}',
         // 负责人行：左侧线条比普通行粗一倍（4px vs 2px），其余样式完全一致。
+        // 团队堆叠：折叠后只显示负责人，成员行用 data 属性隐藏（React 重渲染也不会丢）。
+        '[data-agiep-stacked-member="1"]{display:none !important;}',
+        '.agiep-row-stack{appearance:none;border:0;background:transparent;margin:0;padding:0 3px;height:auto;min-height:0;cursor:pointer;font:inherit;font-size:10px;line-height:1;color:var(--dsw-alias-label-tertiary,#9ca3af);flex:0 0 auto;opacity:.78;}',
+        '.agiep-row-stack:hover{color:var(--agiep-team-color,#2563eb);opacity:1;}',
         '[data-agiep-team-lead="1"]{box-shadow:inset 4px 0 0 var(--agiep-team-color,#2563eb) !important;}',
         // ── 工作日志时间线（照设计库「时间线」：竖线 + 三态节点，最新一条脉冲）──
         '.agiep-tl::before{content:"";position:absolute;left:5px;top:10px;bottom:12px;width:2px;',
@@ -6134,13 +6156,29 @@ window.__ModuleLoader__.load({
       }
       ensureRowCss()
 
+      let expandedTeams = readExpandedTeams()
+      let lastMap = null
       const decorate = function (map) {
-        const rows = document.querySelectorAll('[data-row-key^="session:"]')
-        for (let i = 0; i < rows.length; i++) {
-          const row = rows[i]
+        lastMap = map || {}
+        const rows = []
+        const list = document.querySelectorAll('[data-row-key^="session:"]')
+        for (let i = 0; i < list.length; i++) rows.push(list[i])
+        const infos = rows.map(function (row) {
           const key = row.getAttribute('data-row-key') || ''
           const sid = key.slice('session:'.length).replace(/^session-/, '')
-          const tag = map ? map[sid] : null
+          return { row: row, sid: sid, tag: map ? map[sid] : null }
+        })
+        const leaderPresent = {}
+        const memberCounts = {}
+        for (let i = 0; i < infos.length; i++) {
+          const tag = infos[i].tag
+          if (!tag || !tag.teamId) continue
+          if (tag.lead) leaderPresent[tag.teamId] = true
+          else memberCounts[tag.teamId] = (memberCounts[tag.teamId] || 0) + 1
+        }
+        for (let i = 0; i < infos.length; i++) {
+          const row = infos[i].row
+          const tag = infos[i].tag
           if (tag) {
             // 只在值变化时写 DOM：本函数被 MutationObserver 回调，无条件 setAttribute /
             // 改 textContent 会产生新的 childList 变更，观察器再触发本函数 → 死循环把渲染进程打满。
@@ -6183,6 +6221,49 @@ window.__ModuleLoader__.load({
             if (chip.title !== chipTitle) chip.title = chipTitle
           } else if (chip) {
             chip.remove()
+          }
+
+          // 团队堆叠开关：只放在负责人行；折叠时隐藏成员行，仅显示负责人。
+          const tid = tag && tag.teamId ? String(tag.teamId) : ''
+          const count = tid ? (memberCounts[tid] || 0) : 0
+          let stackBtn = row.querySelector(':scope > .agiep-row-stack')
+          if (tag && tag.lead && tid && count > 0) {
+            if (!stackBtn) {
+              stackBtn = document.createElement('button')
+              stackBtn.type = 'button'
+              stackBtn.className = 'agiep-row-stack'
+              stackBtn.addEventListener('click', function (e) {
+                e.preventDefault(); e.stopPropagation()
+                const id = stackBtn.getAttribute('data-agiep-team') || ''
+                if (!id) return
+                if (expandedTeams.has(id)) expandedTeams.delete(id); else expandedTeams.add(id)
+                writeExpandedTeams(expandedTeams)
+                decorate(lastMap)
+              })
+              stackBtn.addEventListener('pointerdown', function (e) { e.stopPropagation() })
+              stackBtn.addEventListener('mousedown', function (e) { e.stopPropagation() })
+              row.insertBefore(stackBtn, row.firstChild)
+            }
+            const expanded = expandedTeams.has(tid)
+            if (stackBtn.getAttribute('data-agiep-team') !== tid) stackBtn.setAttribute('data-agiep-team', tid)
+            const label = stackButtonLabel(expanded, count)
+            if (stackBtn.textContent !== label) stackBtn.textContent = label
+            const teamName = tag.teamName || '团队'
+            const title = expanded ? ('堆叠「' + teamName + '」的 ' + count + ' 个成员对话，只显示负责人') : ('展开「' + teamName + '」的 ' + count + ' 个成员对话')
+            if (stackBtn.title !== title) stackBtn.title = title
+            const aria = expanded ? ('堆叠团队成员对话，只显示负责人（' + teamName + '）') : ('展开 ' + count + ' 个团队成员对话（' + teamName + '）')
+            if (stackBtn.getAttribute('aria-label') !== aria) stackBtn.setAttribute('aria-label', aria)
+            const expStr = expanded ? 'true' : 'false'
+            if (stackBtn.getAttribute('aria-expanded') !== expStr) stackBtn.setAttribute('aria-expanded', expStr)
+          } else if (stackBtn) {
+            stackBtn.remove()
+          }
+
+          const hide = stackHiddenFor(tag, !!(tid && leaderPresent[tid]), expandedTeams)
+          if (hide) {
+            if (row.getAttribute('data-agiep-stacked-member') !== '1') row.setAttribute('data-agiep-stacked-member', '1')
+          } else if (row.hasAttribute('data-agiep-stacked-member')) {
+            row.removeAttribute('data-agiep-stacked-member')
           }
         }
       }
