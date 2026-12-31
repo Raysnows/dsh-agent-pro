@@ -1988,9 +1988,10 @@ try {
           const cacheKey = (sid || '(public)') + '|' + viewTeamId;
           const cached = MEM_STAT_CACHE.get(cacheKey);
           if (cached && now - cached.at < 60000) { sendJson(res, 200, cached.val); return; }
-          const out = { ok: true, on: memModeOn(sid), count: null, dim: null, model: '', match: null, items: [] };
+          const out = { ok: true, on: memModeOn(sid), count: null, dim: null, model: '', match: null, items: [], statError: '' };
           const provider = String(cfg.embeddingProvider || 'none');
           if (provider !== 'none') out.model = String(cfg.embeddingModel || '');
+          let statFailed = false;
           try {
             let all = [];
             if (cfg.vectorMode === 'cloud') {
@@ -2013,9 +2014,15 @@ try {
             if (out.model && out.dim) {
               try { const v = await embed('维度检测：这句话只为拿一条向量', 'query'); out.match = v.length === out.dim; } catch (e) { out.match = null; }
             }
-          } catch (e) { /* 体检失败不影响开关 */ }
-          if (!MEM_STAT_CACHE.has(cacheKey) && MEM_STAT_CACHE.size >= 200) MEM_STAT_CACHE.delete(MEM_STAT_CACHE.keys().next().value);
-          MEM_STAT_CACHE.set(cacheKey, { at: now, val: out });
+          } catch (e) {
+            // 查询失败时必须把原因回传且不缓存，否则 60 秒内面板一直显示「可见 ?」查不出为什么
+            statFailed = true;
+            out.statError = String((e && e.message) || e).slice(0, 200);
+          }
+          if (!statFailed) {
+            if (!MEM_STAT_CACHE.has(cacheKey) && MEM_STAT_CACHE.size >= 200) MEM_STAT_CACHE.delete(MEM_STAT_CACHE.keys().next().value);
+            MEM_STAT_CACHE.set(cacheKey, { at: now, val: out });
+          }
           sendJson(res, 200, out);
         } catch (e) {
           sendJson(res, 500, { ok: false, error: String((e && e.message) || e).slice(0, 300) });

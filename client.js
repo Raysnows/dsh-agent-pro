@@ -3894,6 +3894,19 @@ window.__ModuleLoader__.load({
       if (teamId) p.push('teamId=' + encodeURIComponent(String(teamId).replace(/^team:/, '')))
       return '/api/agiep-2048/memstat' + (p.length ? '?' + p.join('&') : '')
     }
+    // 统一读 JSON：后端出错时返回 {ok:false,error} 或非 JSON 响应，别一律吞成「列表没取到」。
+    function memFetch(url) {
+      return fetch(url, { headers: { accept: 'application/json' } }).then(function (r) {
+        return r.text().then(function (t) {
+          let j = null
+          try { j = t ? JSON.parse(t) : null } catch (e) { /* 非 JSON 响应 */ }
+          if (r.ok && j) return j
+          return { ok: false, error: (j && j.error) || ('接口暂时不可用（HTTP ' + r.status + '）') }
+        })
+      }, function (e) {
+        return { ok: false, error: '网络或服务暂时不可用：' + String((e && e.message) || e).slice(0, 120) }
+      })
+    }
     function memPost(sid, on) {
       // 宿主的 webServer 只收 GET/HEAD：写走 ?payload=<urlencoded JSON>（和 act 同一套约定）
       try {
@@ -3970,13 +3983,11 @@ window.__ModuleLoader__.load({
       const load = function (query) {
         const kw = (query === undefined ? q : query) || ''
         setList(function (v) { return Object.assign({}, v, { loading: true, err: null }) })
-        fetch('/api/agiep-2048/mem?op=list&limit=200' + (sid ? '&sessionId=' + encodeURIComponent(sid) : '') + (teamId ? '&teamId=' + encodeURIComponent(teamId) : '') + (kw ? '&q=' + encodeURIComponent(kw) : ''), { headers: { accept: 'application/json' } })
-          .then(function (r) { return r.ok ? r.json() : null })
+        memFetch('/api/agiep-2048/mem?op=list&limit=200' + (sid ? '&sessionId=' + encodeURIComponent(sid) : '') + (teamId ? '&teamId=' + encodeURIComponent(teamId) : '') + (kw ? '&q=' + encodeURIComponent(kw) : ''))
           .then(function (j) {
             if (j && j.ok && Array.isArray(j.items)) setList({ loading: false, items: j.items, err: null, cats: Array.isArray(j.cats) ? j.cats : [], totalAll: j.totalAll == null ? null : j.totalAll, teams: Array.isArray(j.teams) ? j.teams : [] })
-            else setList({ loading: false, items: [], err: '列表没取到（插件重载后再试）' })
+            else setList(function (v) { return Object.assign({}, v, { loading: false, err: (j && j.error) || '列表没取到，请点重试' }) })
           })
-          .catch(function () { setList({ loading: false, items: [], err: '列表没取到（插件重载后再试）' }) })
       }
       react.useEffect(function () { load('') }, [sid, teamId])
       // 搜索防抖 280ms：输入停一下自动搜；回车立即搜（跳过首帧，避免与上面 mount 请求重复）
@@ -4011,39 +4022,34 @@ window.__ModuleLoader__.load({
           .catch(function () { setBusy(false); setList(function (v) { return Object.assign({}, v, { err: '保存失败' }) }) })
       }
       const del = function (id) {
-        setBusy(true)
-        fetch('/api/agiep-2048/mem?op=del' + (sid ? '&sessionId=' + encodeURIComponent(sid) : '') + (teamId ? '&teamId=' + encodeURIComponent(teamId) : '') + '&payload=' + encodeURIComponent(JSON.stringify({ id: id })), { headers: { accept: 'application/json' } })
-          .then(function (r) { return r.ok ? r.json() : null })
+        setBusy(true); setConfirmDel(null); setConfirmPos(null)
+        memFetch('/api/agiep-2048/mem?op=del' + (sid ? '&sessionId=' + encodeURIComponent(sid) : '') + (teamId ? '&teamId=' + encodeURIComponent(teamId) : '') + '&payload=' + encodeURIComponent(JSON.stringify({ id: id })))
           .then(function (j) {
-            setBusy(false); setConfirmDel(null); setConfirmPos(null)
-            if (j && j.ok) load(q)
-            else setList(function (v) { return Object.assign({}, v, { err: (j && j.error) || '删除失败' }) })
+            setBusy(false)
+            if (j && j.ok) {
+              // 先在本地移除再刷新；刷新失败时保留剩余条目，绝不能把整个列表清空成「还没有记忆」
+              setList(function (v) { return Object.assign({}, v, { items: (v.items || []).filter(function (x) { return String(x.id) !== String(id) }), err: null }) })
+              load(q)
+            } else setList(function (v) { return Object.assign({}, v, { err: (j && j.error) || '删除失败' }) })
           })
-          .catch(function () { setBusy(false); setList(function (v) { return Object.assign({}, v, { err: '删除失败' }) }) })
       }
-      const [stat, setStat] = react.useState({ ready: false, count: null, model: '', dim: null, match: null, items: [] })
+      const [stat, setStat] = react.useState({ ready: false, count: null, model: '', dim: null, match: null, items: [], err: '' })
+      const [statTick, setStatTick] = react.useState(0)
       react.useEffect(function () {
         let alive = true
-        fetch(memUrl(sid, teamId), { headers: { accept: 'application/json' } })
-          .then(function (r) { return r.ok ? r.json() : null })
-          .then(function (j) {
-            if (!alive) return
-            if (j && j.ok) setStat({ ready: true, count: (j.count == null ? null : j.count), model: j.model || '', dim: j.dim || null, match: (typeof j.match === 'boolean' ? j.match : null), items: Array.isArray(j.items) ? j.items : [] })
-            else setStat(function (v) { return Object.assign({}, v, { ready: true }) })
-          })
-          .catch(function () {
-            if (!alive) return
-            setStat(function (v) { return Object.assign({}, v, { ready: true }) })
-            fetch('/api/agiep-2048/act?op=dims', { headers: { accept: 'application/json' } })
-              .then(function (r2) { return r2.ok ? r2.json() : null })
-              .then(function (j2) {
-                if (!alive || !j2 || !j2.ok) return
-                setStat(function (v) { return Object.assign({}, v, { dim: (j2.collection && j2.collection.dim) || v.dim, match: (typeof j2.match === 'boolean' ? j2.match : v.match) }) })
-              })
-              .catch(function () { /* 体检也没有就算了 */ })
-          })
+        memFetch(memUrl(sid, teamId)).then(function (j) {
+          if (!alive) return
+          if (j && j.ok) setStat({ ready: true, count: (j.count == null ? null : j.count), model: j.model || '', dim: j.dim || null, match: (typeof j.match === 'boolean' ? j.match : null), items: Array.isArray(j.items) ? j.items : [], err: j.statError || '' })
+          else {
+            setStat(function (v) { return Object.assign({}, v, { ready: true, err: (j && j.error) || '库统计读取失败' }) })
+            memFetch('/api/agiep-2048/act?op=dims').then(function (j2) {
+              if (!alive || !j2 || !j2.ok) return
+              setStat(function (v) { return Object.assign({}, v, { dim: (j2.collection && j2.collection.dim) || v.dim, match: (typeof j2.match === 'boolean' ? j2.match : v.match) }) })
+            })
+          }
+        })
         return function () { alive = false }
-      }, [sid, teamId])
+      }, [sid, teamId, statTick])
       const cats = (list.cats || []).filter(function (c) { return c && c.n >= 2 })
       const filtering = !!(cat || scopeF || range !== 'all')
       const activeFilter = !!(filtering || q || sort !== 'auto')
@@ -4130,7 +4136,9 @@ window.__ModuleLoader__.load({
               h('option', { value: 'time_desc' }, '最新更新优先'),
               h('option', { value: 'time_asc' }, '最早更新优先'),
               h('option', { value: 'relevance' }, '相关度优先')))),
-        list.err ? h('div', { className: 'agiep-mem-hint agiep-mem-warn' }, list.err) : null,
+        list.err || stat.err ? h('div', { className: 'agiep-mem-hint agiep-mem-warn' },
+          (list.err || '') + (stat.err ? ((list.err ? '；' : '') + '库统计：' + stat.err) : ''),
+          h('button', { type: 'button', className: 'agiep-mem-btn', style: { marginLeft: '6px' }, onClick: function () { load(q); setStatTick(function (n) { return n + 1 }) } }, '重试')) : null,
         h('div', { className: 'agiep-mem-list' + (!memOn ? ' agiep-mem-list-off' : '') },
           list.loading && !list.items.length
             ? h('div', { className: 'agiep-mem-skeletons', 'aria-label': '记忆加载中' },
