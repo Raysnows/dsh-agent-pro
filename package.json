@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-pro",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "多 Agent 协作与记忆增强插件：团队分工干活、任务板跟进、群聊讨论与交叉复核，带经验记忆库、按 PTC 优化的「渊声」「浅语」预设和模型标签",
   "type": "module",
   "main": "index.js",
