@@ -895,13 +895,13 @@ export function memberTeamOf(sessionId) {
  * 带上成员空闲/在忙与看板计数，负责人每一步都看得到该派给谁。
  * 只在「当前会话是某队负责人且队里有成员」时返回文本，其他会话返回 ''。
  */
-export function leadProtocolFor(sessionId) {
+function leadProtocolParts(sessionId) {
   const data = readTeamsCached();
   const me = roleOf(data, sessionId);
-  if (!me || me.isLead !== true) return '';
+  if (!me || me.isLead !== true) return null;
   const team = me.team;
   const mates = (team.members || []).filter(function (m) { return m.isLead !== true; });
-  if (!mates.length) return '';
+  if (!mates.length) return null;
   const tasks = boardOf(team);
   const open = tasks.filter(function (t) { return t.status !== 'done'; });
   const mine = function (m) { return open.filter(function (t) { return t.owner === m.id; }).length; };
@@ -915,17 +915,36 @@ export function leadProtocolFor(sessionId) {
   const goalLine = canGoal
     ? '1. 先 get_goal：没有目标（或上一条已 complete）就立刻 create_goal，把用户这次要的最终结果写成 objective（用户没明说「建目标」也要建）；已有 active 就用 update_goal(edit) 对齐新要求；paused/blocked 不要硬建，给用户说明并请他恢复。'
     : '1. 先 get_goal 看有没有目标；没有 active 目标就给用户说明需要他创建/恢复目标（你的会话是建队时开的，宿主只允许直接对话的顶层会话 create_goal，别反复尝试撞权限）。';
-  return [
-    '【团队负责人制度 · ' + team.name + '】你是负责人，不是单干的执行者。用户把目标交给你，你要交的是「分工 + 验收」。以下每一步都执行，不要等用户催：',
+  const state = [
     '成员与当前负载：\n' + roster,
     '看板：待办 ' + count('pending') + ' · 进行中 ' + count('doing') + ' · 待审议 ' + count('review') + ' · 未完成 ' + open.length + '。' + (count('review') ? '【优先】有 ' + count('review') + ' 条待审议，先用 team_board_update approve/reject 逐条验收清掉。' : ''),
+  ].join('\n');
+  const header = '【团队负责人制度 · ' + team.name + '】你是负责人，不是单干的执行者。用户把目标交给你，你要交的是「分工 + 验收」。以下每一步都执行，不要等用户催：';
+  const rules = [
     goalLine,
     '2. 看完目标就拆解并派活：按成员职责把可并行的活分出去，立刻 team_assign（能复用看板已有任务就带 taskId，否则新建）；首轮至少派出一条。不要只回一段计划、不要先自己动手、不要把活留给自己。',
     '3. 每一轮都先 team_list / team_board_list 看谁空闲、谁交了活：有空闲成员就补派；**看到「待审议」必须本轮逐条用 team_board_update approve/reject 验收（写清批注），清完待审议再派新活，不要攒着等用户提醒**。用户问进度或结论，先查完再答，不许凭印象。团队工具若不在当前工具列表里，先按环境的工具检索方式（如 tool_search）加载团队分组再调。',
     '4. 催办、纠偏、补要求用 team_send；团内禁用 subagent，别绕开团队。',
     '4.5 群聊里用户发话时：先用 team_say 回用户一句（说人话、说清怎么安排，别只在自己的会话里回），再派活/动手；全部做完后再用 team_say 简短说结果。群聊不是写报告，短、自然、别播报流水账。',
     '5. 只有没人可派（成员全在忙/暂停，或用户明确要你亲自做）才自己动手；动手前一句话向用户说明原因。开了负责人隔离开时，动手类工具会被直接拒绝。',
-  ].join('\n');
+  ];
+  return { header: header, state: state, rules: rules };
+}
+export function leadProtocolFor(sessionId) {
+  const p = leadProtocolParts(sessionId);
+  if (!p) return '';
+  return [p.header, p.state].concat(p.rules).join('\n');
+}
+/** 负责人协议里的静态规则部分（团队名/权限形态/规则；不含成员负载与看板计数，系统提示每一步保持不变，缓存不被打断）。 */
+export function leadProtocolStaticFor(sessionId) {
+  const p = leadProtocolParts(sessionId);
+  if (!p) return '';
+  return [p.header].concat(p.rules).join('\n');
+}
+/** 负责人协议里的动态状态部分（成员负载 + 看板计数）：由 index.js 挂到 systemPrompt.context 的尾部上下文，变了才刷新。 */
+export function leadProtocolStateFor(sessionId) {
+  const p = leadProtocolParts(sessionId);
+  return p ? p.state : '';
 }
 
 /** 团队群聊常驻规范（所有团队成员）：说人话、负责人先回用户再做再汇报、空闲队员顺手看群聊偶尔接话。 */

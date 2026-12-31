@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { check as dialecticCheck, verify as dialecticVerify } from './dialectic.js';
 import { inspect as jargonInspect } from './jargon.js';
-import { memberTeamOf, leadProtocolFor, memoryScopeFor, teamHarnessFor, teamChatFor, teamCreateFor, notifyStaleReviews } from './router.js';
+import { memberTeamOf, leadProtocolFor, leadProtocolStaticFor, leadProtocolStateFor, memoryScopeFor, teamHarnessFor, teamChatFor, teamCreateFor, notifyStaleReviews } from './router.js';
 import { readTeamChat, teamSay, setTeamSayMode, resumeMember, refreshModelTags, modelTagView, modelTagsView, readModelTags, setModelTags, leadGuardTeam, allowlistFile, allowlistInfo, boardAdd, boardLines, boardUpdate, boardView, collectWorktree, createTeam, deliverMerge, deleteTeam, listSessions, stopMember, stopMembers, readAllowlistFile, readTeams, registerRouterTools, sendToMember, setTeamApproval, setTeamConflict, setTeamLeadGuard, setTeamMode, setTeamWorktree, leadTeamOf, reapDoneMembers, recycleProbeSessions, tagsFor, teamLogView, tierOfBest, teamSetModel, teamView, writeAllowlistFile, writeTeams } from './router.js';
 import z from '@deepseek-ai/schemastery';
 import { lexicalScore, localEntries, localRefresh, localSearch, localUpsert, localPrune, localEdit, localDelete, readScopeMap, setScope, dropScope, resolveDataDir, expandHome } from './store.js';
@@ -1687,9 +1687,15 @@ export function apply(ctx, config = {}) {
     }, 'agiep-2048: 表达口径（术语程度 / 长度 / 预设）');
   }
 
-  // 负责人常驻协议（2026-12-18）：团队负责人每个模型步都在系统提示里看到「先建目标 → 先派活 → 再验收」，
-  // 而不是只在建队时收到一条 leadBrief（聊久了会被压掉）。成员负载/看板计数由 leadProtocolFor 现算，
-  // 只对「当前会话是负责人且队里有成员」生效，其他会话返回空串不占上下文。
+  // 负责人常驻协议（2026-12-18；2026-12-31 拆动态）：静态规则留在系统提示（每一步不变，命中前缀缓存），
+  // 成员负载/看板计数改由 ctx.systemPrompt.context 挂到尾部上下文，内容变了才发一条替换快照，
+  // 不会因为派活/验收把整段 system prompt 改写。只对「负责人且队里有成员」生效，其他会话返回空串不占上下文。
+  let leadStateViaContext = false;
+  const leadSidOf = (sub) => {
+    const a = sub && sub.agent;
+    const raw = (a && a.session && a.session.id) || (a && a.id) || (sub && sub.sessionId) || '';
+    return String(raw).replace(/^session-/, '');
+  };
   ctx.effect(() => {
     try {
       return ctx.systemPrompt.section({
@@ -1697,9 +1703,8 @@ export function apply(ctx, config = {}) {
         order: 880,
         text: (sub) => {
           try {
-            const a = sub && sub.agent;
-            const raw = (a && a.session && a.session.id) || (a && a.id) || (sub && sub.sessionId) || '';
-            return leadProtocolFor(String(raw).replace(/^session-/, ''));
+            const sid = leadSidOf(sub);
+            return leadStateViaContext ? leadProtocolStaticFor(sid) : leadProtocolFor(sid);
           } catch (e) { return ''; }
         },
       });
@@ -1707,7 +1712,29 @@ export function apply(ctx, config = {}) {
       console.warn('[agiep-2048] lead protocol section unavailable:', String((e && e.message) || e));
       return;
     }
-  }, 'agiep-2048: 负责人常驻协议（先建目标、先派活）');
+  }, 'agiep-2048: 负责人常驻协议（静态规则，先建目标、先派活）');
+  // 负责人动态状态（成员负载/看板计数）：官方尾部上下文，内容不变时宿主不会追加新消息，变了才替换，旧缓存前缀不受影响。
+  if (ctx.systemPrompt && typeof ctx.systemPrompt.context === 'function') {
+    ctx.effect(() => {
+      try {
+        const base = typeof ctx.systemPrompt.getContextOrder === 'function' ? ctx.systemPrompt.getContextOrder('PLUGIN_CLIS') : NaN;
+        const order = Number.isFinite(base) ? base + 1 : 221;
+        const dispose = ctx.systemPrompt.context({
+          name: 'agiep-2048:team-lead-state',
+          order,
+          interpolate: false,
+          text: (sub) => {
+            try { return leadProtocolStateFor(leadSidOf(sub)); } catch (e) { return ''; }
+          },
+        });
+        leadStateViaContext = true;
+        return dispose;
+      } catch (e) {
+        console.warn('[agiep-2048] lead protocol context unavailable:', String((e && e.message) || e));
+        return;
+      }
+    }, 'agiep-2048: 负责人动态状态（尾部上下文，不破坏系统提示缓存）');
+  }
 
   // 团队群聊常驻规范（2026-12-29）：说人话、负责人先回用户再做再汇报、空闲队员顺手看群聊偶尔接话。
   ctx.effect(() => {

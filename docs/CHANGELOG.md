@@ -2,6 +2,12 @@
 
 > 最后更新：2026-12-31。从 README 迁出，内容按原样保留；主说明见 [README](../README.md)。
 
+## 0.7.1（2026-12-31）
+
+- **提示缓存稳定：负责人协议拆成静态规则 + 动态尾部上下文**。`agiep-2048:team-lead` 系统提示段现在只放规则（团队名、建 goal、派活、验收、群聊与隔离规则），不再包含成员负载/看板计数；每次派活、验收、暂停成员会变的那两行改由 `ctx.systemPrompt.context({ name: "agiep-2048:team-lead-state", order: PLUGIN_CLIS + 1, interpolate: false })` 挂到宿主尾部上下文，内容变化时才由宿主追加一条替换快照，system prompt 前缀保持不变，不打断缓存。
+- `router.js` 新增 `leadProtocolStaticFor` / `leadProtocolStateFor`，原 `leadProtocolFor` 保持拼合输出不变（兼容旧调用）；旧宿主没有 `systemPrompt.context` 时系统提示段自动回退为完整协议。
+- 回归：`tests/team-lead-protocol.mjs` 扩展到 14 项（静态段不含成员负载/看板计数、动态上下文按会话返回且对成员/队外为空、任务变动后静态文本逐字不变而动态状态更新）。
+
 ## 0.7.0（2026-12-31）
 
 - **左侧会话列表支持按团队堆叠**：同一团队的成员会话默认收进负责人那一行，列表里只显示负责人；负责人行前新增 `▸N` / `▾` 堆叠开关（N = 被收起的成员会话数），点一下展开成员、再点收起；点击开关不会打开会话。本机用 `localStorage.agiep-expanded-teams` 记住展开过的团队。团队只有负责人或负责人行不在当前列表时，成员保留显示，避免团队在侧栏消失。
