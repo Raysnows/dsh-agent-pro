@@ -6,7 +6,7 @@
 
 - **提示缓存稳定：负责人协议拆成静态规则 + 动态尾部上下文**。`agiep-2048:team-lead` 系统提示段现在只放规则（团队名、建 goal、派活、验收、群聊与隔离规则），不再包含成员负载/看板计数；每次派活、验收、暂停成员会变的那两行改由 `ctx.systemPrompt.context({ name: "agiep-2048:team-lead-state", order: PLUGIN_CLIS + 1, interpolate: false })` 挂到宿主尾部上下文，内容变化时才由宿主追加一条替换快照，system prompt 前缀保持不变，不打断缓存。
 - `router.js` 新增 `leadProtocolStaticFor` / `leadProtocolStateFor`，原 `leadProtocolFor` 保持拼合输出不变（兼容旧调用）；旧宿主没有 `systemPrompt.context` 时系统提示段自动回退为完整协议。
-- 回归：`tests/team-lead-protocol.mjs` 扩展到 14 项（静态段不含成员负载/看板计数、动态上下文按会话返回且对成员/队外为空、任务变动后静态文本逐字不变而动态状态更新）。
+- 回归：`tests/team-lead-protocol.mjs` 扩展到 24 项（静态段不含成员负载/看板计数、动态上下文按会话返回且对成员/队外为空、任务变动后静态文本逐字不变而动态状态更新）。
 
 ## 0.7.0（2026-12-31）
 
